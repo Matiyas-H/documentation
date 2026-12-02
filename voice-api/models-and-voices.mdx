@@ -203,7 +203,7 @@ curl "https://api.omnia-voice.com/api/v2/catalog/providers/omnia/options?kind=st
 ```
 
 Values go in the spec's `options` object under their `name`, for example
-`"options": { "keyterm": ["Northside", "Virtanen"] }`. `type` is one of
+`"options": { "keyterm": ["Northside", "Invisalign"] }`. `type` is one of
 `string`, `integer`, `number`, `boolean`, `string_list` (a string or a list of
 strings), `object` or `array`; respect `enum`, `minimum` and `maximum`. Leave
 an option out to get the model's default.
@@ -323,6 +323,41 @@ Take the voice's `id` and one of its `models`:
   message names the models that work.
 - `provider` is still `"omnia"`, not the voice's own `provider`. The voice's
   `provider` field is only there to filter by.
+
+### Multilingual voices
+
+Most voices have one native language. **Multilingual voices** have none of
+their own: they speak every language their model supports, with the same
+voice. 30 of them (for example `google:Kore` and `google:Puck`) speak 125
+languages each, Finnish and Swedish included, which makes them the easiest
+choice for a language with few native voices, or for one agent that must
+sound the same in several languages.
+
+In the directory they have `language: null` and the languages they speak in
+`languages`. They are listed under **every** language they speak, after that
+language's own voices, in a group named `Multilingual`, and they count towards
+each language's numbers in `/api/v2/voices/languages`.
+
+Set `language` in the spec to the language the agent should speak:
+
+```json
+{
+  "tts": {
+    "provider": "omnia",
+    "model": "google/gemini-3.8-flash-tts",
+    "voice": "google:Kore",
+    "language": "fi"
+  }
+}
+```
+
+For an agent that answers in the caller's language, the dependable setup is
+one agent per language, each with its own instructions and `tts.language`, and
+[hand-offs](/voice-api/agents#hand-offs) between them, with a speech-to-text
+model set to `multi` so every agent understands every caller. A single agent
+told to "answer in the caller's language" works with many models, but its
+voice is set up for one `language`, and accents and number reading suffer in
+the others.
 
 ### Voices that go away
 

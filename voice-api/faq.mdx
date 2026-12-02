@@ -1,0 +1,221 @@
+---
+title: "Voice API questions"
+description: "Short answers to the questions teams ask most about Voice API agents, with links to the details."
+---
+
+## Building agents
+
+<AccordionGroup>
+
+<Accordion title="Which languages can an agent speak?">
+Any language for which you pick a speech-to-text model, a language model and
+a voice that support it. The catalogue lists the languages of every model,
+and the voice directory has native voices for dozens of languages plus 30
+[multilingual voices](/voice-api/models-and-voices#multilingual-voices) that
+speak 125 languages each. Speech-to-text models that support it can detect
+the caller's language with `language: "multi"`. See
+[Models and voices](/voice-api/models-and-voices).
+</Accordion>
+
+<Accordion title="Can one agent handle several languages in the same call?">
+Yes. The most reliable way is one agent per language with
+[hand-offs](/voice-api/agents#hand-offs) between them, and speech-to-text set
+to `multi`. See [Multilingual voices](/voice-api/models-and-voices#multilingual-voices).
+</Accordion>
+
+<Accordion title="Do I need accounts with the model providers?">
+No. Models under the provider `omnia` run on Omnia's accounts and are
+included in the per-minute price. A few catalogue providers work only with
+your own account; they are marked `platform_configured: false` and need
+`credentials`. See [Models](/voice-api/agents#models).
+</Accordion>
+
+<Accordion title="What happens if a model provider has an outage?">
+Each model slot can list up to three [backup models](/voice-api/agents#backup-models).
+When the model in use fails, the call switches to the next one and carries on.
+Without backups, a failing model fails the call.
+</Accordion>
+
+<Accordion title="How do I make the agent sound less robotic or more natural?">
+Short instructions with an explicit speaking style ("one or two sentences,
+plain words, no lists"), a voice chosen by listening to it in the
+[voice directory](/voice-api/models-and-voices#the-voice-directory),
+[background sound](/voice-api/agents#background-sound) so pauses do not sound
+like a dropped line, and [fillers](/voice-api/tools#fillers-and-long-running-tools)
+on slow tools. See also [Prompting](/guides/prompting).
+</Accordion>
+
+<Accordion title="How do I change an agent without affecting live calls?">
+Every change is a new [version](/voice-api/agents#update-and-versions), and
+running calls keep the version they started with. To test a change before it
+reaches a live number, pin the number to the current version with
+`agent_version`, test the new one with web calls, then move the pin.
+</Accordion>
+
+<Accordion title="How do I give the agent information about the caller?">
+With [variables](/voice-api/agents#variables): values passed with each call
+(or read from SIP headers, or returned by your inbound webhook) and written
+into the instructions as `{{name}}`. For data the agent should look up
+during the call, give it a [tool](/voice-api/tools).
+</Accordion>
+
+<Accordion title="Can the agent use my existing OpenAI or Anthropic tool definitions?">
+Yes, after conversion: `POST /api/v2/agents/normalize-tool` turns them into
+HTTP tools. Add the `request` your API needs; a tool without one cannot run.
+See [Importing tool definitions](/voice-api/tools#importing-tool-definitions).
+</Accordion>
+
+<Accordion title="Can the agent use an MCP server?">
+Yes, over streamable HTTP or SSE, with bearer or API-key authentication and a
+list of the server tools the agent may use. See
+[MCP servers](/voice-api/tools#mcp-servers).
+</Accordion>
+
+</AccordionGroup>
+
+## Conversations
+
+<AccordionGroup>
+
+<Accordion title="How fast does the agent answer?">
+Typically around a second after the caller stops speaking: a short wait to be
+sure they have finished, plus the time the language model and the voice take
+to start. Faster models, `turn_detection: "model"` and preemptive generation
+(both on by default) keep it low. See [How a turn works](/voice-api/agents#how-a-turn-works).
+</Accordion>
+
+<Accordion title="The agent cuts callers off, or waits too long. What do I change?">
+The endpointing wait. See [Tuning by symptom](/voice-api/agents#tuning-by-symptom).
+</Accordion>
+
+<Accordion title="Can callers interrupt the agent?">
+Yes, by default. The agent stops, listens and answers; noise that turns out
+not to be speech makes it pick up where it stopped. With
+`interruptions.mode: "adaptive"`, acknowledgements such as "mm-hmm" do not
+interrupt at all. See [Interruptions](/voice-api/agents#interruptions).
+</Accordion>
+
+<Accordion title="What happens when the caller goes quiet?">
+After 15 seconds of silence the agent checks they are still there, twice, and
+then says goodbye and hangs up, about 45 seconds after they went quiet. All of
+it is configurable. See [Silence](/voice-api/agents#silence).
+</Accordion>
+
+<Accordion title="Can callers type digits on the keypad?">
+Yes, with [keypad input](/voice-api/agents#keypad-input) turned on, or with a
+[`collect` tool](/voice-api/tools#collect) for `digits`, which keeps the value
+out of transcripts.
+</Accordion>
+
+<Accordion title="How do I keep card numbers and other personal data out of transcripts?">
+Capture them with a [`collect` tool](/voice-api/tools#collect): the value is
+stored encrypted and everything else sees a masked preview. Mark tools that
+handle personal data [`sensitive`](/voice-api/tools#sensitive-data), and use
+`redact` on tool responses.
+</Accordion>
+
+<Accordion title="Can the agent transfer the caller to a person?">
+Yes, with a [transfer tool](/voice-api/tools#transfer): cold (straight
+through) or warm (the agent briefs the person first while the caller hears
+hold music). Phone calls only.
+</Accordion>
+
+</AccordionGroup>
+
+## Phone calls
+
+<AccordionGroup>
+
+<Accordion title="Do you sell phone numbers?">
+No. You bring your own: connect a Twilio account (set up automatically) or any
+carrier or PBX that speaks SIP. See [Phone numbers](/voice-api/phone-numbers).
+</Accordion>
+
+<Accordion title="Why does my number not answer?">
+Look up the call with `GET /api/v2/calls?phone_number_id=…`. A refused call
+has `end_reason_code` `rejected_inbound`, and `end_reason` says why (no agent,
+inbound turned off, no credit, a required variable without a value…). If
+there is no call at all, the call never reached Omnia, or the caller is not
+in `allowed_callers`. See [Inbound](/voice-api/phone-numbers#inbound).
+</Accordion>
+
+<Accordion title="How do I route calls to different agents?">
+Per number with `agent_id`; per call with an
+[agent-request webhook](/voice-api/webhooks#choosing-the-agent-for-each-inbound-call)
+that picks the agent from the caller's number or your CRM; within a call with
+[hand-offs](/voice-api/agents#hand-offs).
+</Accordion>
+
+<Accordion title="What does the agent do when it reaches voicemail?">
+By default it hangs up. It can leave a message instead, or carry on as if a
+person answered. See [Voicemail](/voice-api/agents#voicemail).
+</Accordion>
+
+<Accordion title="How do I call a list of people?">
+With a [campaign](/voice-api/campaigns): up to 1,000 people, up to 20 calls at
+once, with retries and a calling window.
+</Accordion>
+
+<Accordion title="Can I record calls?">
+Yes, to your own S3, Google Cloud Storage or Azure bucket, with an optional
+consent message spoken first. See [Recording](/voice-api/agents#recording).
+</Accordion>
+
+</AccordionGroup>
+
+## Web and apps
+
+<AccordionGroup>
+
+<Accordion title="How do I put an agent on my website?">
+Your server creates a [web call](/voice-api/calls#web-calls) with your API key
+and passes the browser the short-lived credentials from the reply; the
+browser joins with them. The API key never reaches the browser.
+</Accordion>
+
+<Accordion title="Can the agent do things in my web app?">
+Yes, with [client actions](/voice-api/tools#client-actions): the agent asks
+your page to run a function (open a product, fill a form) and can wait for the
+answer.
+</Accordion>
+
+<Accordion title="Can users type instead of speaking?">
+Yes, on web calls, unless you set `web.text_input: false`. See
+[Web](/voice-api/agents#web).
+</Accordion>
+
+</AccordionGroup>
+
+## Results, billing and data
+
+<AccordionGroup>
+
+<Accordion title="How do I find out what happened on a call?">
+Each call has a `disposition` and an `end_reason_code`, a full
+[report](/voice-api/calls#the-report) with the transcript, and, if you set it
+up, an [analysis](/voice-api/agents#analysis) with a summary, a success
+verdict and structured data. [Webhooks](/voice-api/webhooks) push all of it to
+your server as calls end.
+</Accordion>
+
+<Accordion title="How are calls billed?">
+Per minute of call, rounded up, from your workspace's credits, with models,
+voices and speech recognition under `omnia` included. Your carrier bills phone
+minutes separately. A call or campaign only starts with at least one minute of
+credit. See [Credits](/concepts/credits).
+</Accordion>
+
+<Accordion title="How long is call data kept, and can I delete it?">
+Until you delete it. `DELETE /api/v2/calls/{call_id}` removes a call's
+conversation (transcript, events, report, recording results, collected
+values) and keeps only its outcome. A workspace set to keep nothing has each
+conversation removed as soon as the call ends. See
+[Deleting a call](/voice-api/calls#deleting-a-call).
+</Accordion>
+
+<Accordion title="What are the rate limits?">
+50 requests per minute per API key, shared with API v1. Webhooks do not count.
+See [Rate limits](/voice-api/errors#rate-limits).
+</Accordion>
+
+</AccordionGroup>

@@ -23,6 +23,28 @@ An agent's engine is fixed when you create it. In the dashboard, **Create agent*
 asks which one; through the API, `/api/v1/agents` creates Realtime agents and
 `/api/v2/agents` creates Voice API agents.
 
+## How a call works
+
+1. **The call starts.** You create a web or outbound call, or someone calls one
+   of your numbers. The platform loads the agent's definition (the version you
+   pinned, or the latest), applies the call's overrides, fills in its
+   variables, and starts an agent for that one call.
+2. **The agent listens.** The caller's audio is cleaned of background noise,
+   speech recognition turns it into text as they speak, and an end-of-turn
+   model decides when they have finished.
+3. **The agent thinks.** The language model reads its instructions, the
+   conversation so far and the new words, and either answers or calls tools
+   (your APIs, a transfer, a hand-off to another agent) and then answers.
+4. **The agent speaks.** The voice model turns the answer into speech, which
+   starts playing while the rest is still being generated. The caller can
+   interrupt at any point.
+5. **Steps 2–4 repeat** until someone ends the call or a limit is reached.
+6. **After the call** the post-call analysis runs, the report is stored, and
+   your webhooks are called.
+
+Every step is set in the [agent definition](/voice-api/agents), and every step
+is recorded as [events](/voice-api/calls#events) you can read back.
+
 ## The API
 
 ```
@@ -67,6 +89,12 @@ calls, numbers and webhooks are resources of their own.
   </Card>
   <Card title="Models and voices" icon="microphone" href="/voice-api/models-and-voices">
     Pick the models and the voice for a language.
+  </Card>
+  <Card title="Errors and limits" icon="triangle-exclamation" href="/voice-api/errors">
+    Error codes, idempotent retries, pagination, rate limits.
+  </Card>
+  <Card title="Questions" icon="circle-question" href="/voice-api/faq">
+    Short answers, with links to the details.
   </Card>
 </CardGroup>
 

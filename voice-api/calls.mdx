@@ -63,7 +63,8 @@ These fields are accepted by both `POST /api/v2/calls/web` and
 
 <ParamField body="metadata" type="object">
   Any JSON object of your own: a CRM id, a ticket number. Returned on the call,
-  in call lists and on every webhook delivery.
+  in call lists and on every webhook delivery. Up to 50 top-level keys (1–64
+  characters each) and 16 KB in all.
 </ParamField>
 
 <ParamField body="labels" type="object">
@@ -71,9 +72,10 @@ These fields are accepted by both `POST /api/v2/calls/web` and
   values are up to 256 characters.
 </ParamField>
 
-<ParamField body="max_duration_s" type="integer">
-  Time limit for this call, 30–14400 seconds. When the agent definition sets
-  its own limit too, the smaller one wins.
+<ParamField body="max_duration_s" type="integer" default="1800">
+  Time limit for this call, 30–14400 seconds, counted from when the call is
+  answered. When the agent definition sets its own
+  [limit](/voice-api/agents#limits) too, the smaller one wins.
 </ParamField>
 
 <ParamField body="timezone" type="string">
@@ -91,8 +93,12 @@ These fields are accepted by both `POST /api/v2/calls/web` and
   1–128 characters. A retried request with the same key does not start a
   second call, which matters most when a network timeout leaves you unsure
   whether the first one went through. The `Idempotency-Key` header works the
-  same way.
+  same way. See [Retrying safely](/voice-api/errors#retrying-safely-idempotency-key).
 </ParamField>
+
+Unknown fields are refused (`422`), so a misspelt field is an error rather than
+silently ignored. `agent_id` and `agent` cannot both be sent, and
+`agent_version` needs `agent_id`.
 
 ## Web calls
 
@@ -152,10 +158,25 @@ The response is `201`:
 </Note>
 
 <Warning>
-  If nobody joins, the call does not wait forever: it ends with
-  `end_reason_code` `participant_never_joined`. Create a new call rather than
-  reusing an old token.
+  The token is accepted for **15 minutes**, and the agent waits **2 minutes**
+  for the user to join. If nobody joins by then, the call ends as `failed` with
+  `end_reason_code` `participant_never_joined` (and `call.failed` fires).
+  Create the call when the user presses "Call", and a new one for every
+  attempt rather than reusing an old token.
 </Warning>
+
+**What happens once the browser joins.** The call becomes `in_progress`, the
+agent says its greeting (web calls default to the agent speaking first), and
+the conversation runs over the browser's microphone and speakers. The page
+receives live transcripts and the agent's state (listening, thinking,
+speaking), and can send typed messages, as set in the agent's
+[`web`](/voice-api/agents#web) section. The call ends when the user leaves,
+the agent ends it, or a limit is reached.
+
+Sending the same `idempotency_key` again while the call is still running
+returns the same call with a **fresh** token, which is how a page that
+reloads can rejoin. Once the call has ended, the same key answers
+`409 call_ended`.
 
 ## Outbound calls
 
@@ -170,8 +191,8 @@ curl -X POST "https://api.omnia-voice.com/api/v2/calls/outbound" \
   -d '{
     "agent_id": "AGENT_ID",
     "from_number_id": "NUMBER_ID",
-    "to": "+358401234567",
-    "customer": { "number": "+358401234567", "name": "Ada", "external_id": "crm-42" },
+    "to": "+15555550100",
+    "customer": { "number": "+15555550100", "name": "Ada", "external_id": "crm-42" },
     "variables": { "order_id": "NW-10482" },
     "ringing_timeout_s": 25
   }'
@@ -186,7 +207,10 @@ The response is `201` with the call.
 
 <ParamField body="to" type="string">
   The number to dial, in E.164 form (a leading `+`, country code, no spaces).
-  Without `to`, `customer.number` is dialled.
+  It must be a real, diallable number for its country, not just the right
+  shape (`422 invalid_phone_number`). Without `to`, `customer.number` is
+  dialled; when both are given they must be the same number, and
+  `customer.number` defaults to `to`.
 </ParamField>
 
 <ParamField body="ringing_timeout_s" type="integer" default="30">
@@ -225,10 +249,39 @@ The response is `201` with the call.
 
 <ParamField body="dtmf" type="string">
   Keys to press once the call connects, such as an extension
-  (`^[0-9*#w]{1,32}$`).
+  (`^[0-9*#w]{1,32}$`). `w` is a half-second pause: `w1234` waits, then dials
+  extension 1234. Without `dtmf`, a `customer.extension` is pressed instead.
 </ParamField>
 
 </Accordion>
+
+**What happens next.** The call is `created`, then `dispatched` once an agent
+is assigned, then `ringing` while the phone rings. When the callee answers, the
+agent first listens: with [voicemail detection](/voice-api/agents#voicemail)
+on (the default) it decides whether a person or a machine answered, then
+either starts the conversation or handles the voicemail. By default the person
+who answers speaks first ("Hello?"), and the agent replies with its greeting.
+
+If the call is not answered, the carrier's answer decides the outcome:
+
+| Carrier response | `disposition` |
+| --- | --- |
+| Busy (SIP 486, 600) | `busy` |
+| Declined (SIP 403, 603, 607, 608) | `rejected` |
+| No answer within `ringing_timeout_s`, unavailable (SIP 404, 408, 480, 487) | `no_answer` |
+| Any other failure | `failed` |
+
+**Errors when you create it:**
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 402 | `INSUFFICIENT_BALANCE` | Not enough credit for one minute |
+| 404 | `phone_number_not_found`, `agent_not_found` | The number or agent does not exist in this workspace |
+| 422 | `invalid_phone_number` | `to` is not a diallable number |
+| 422 | `phone_number_inactive`, `outbound_not_enabled`, `outbound_trunk_missing` | The from-number cannot place calls: it is being set up or removed, `outbound_enabled` is off, or its carrier connection has no outbound route |
+| 422 | `agent_required` | No agent given, and the number has none |
+| 422 | `missing_variable`, `invalid_variable`, `invalid_overrides` | See [Agents](/voice-api/agents#missing-values) |
+| 503 | `no_worker_available`, `dispatch_failed` | No agent could be started right now. The call is stored as `failed` (`start_failed`) and nobody is dialled; retry with backoff. The idempotency key is released, so a retry with the same key creates a new call |
 
 <Warning>
   Automated outbound calling is regulated and the rules differ by country:
@@ -265,10 +318,17 @@ There is no request to make: give a [phone number](/voice-api/phone-numbers) an
 agent, and every call to it starts a call with `channel` `inbound`.
 
 - The number's `overrides` apply to each of its calls, and its
-  `inbound.max_call_duration_s` is the time limit.
-- Inbound calls cannot carry `variables`, so declared variables fall back to
-  their defaults, or to an empty string. Give every variable an inbound agent
-  uses a sensible default.
+  `inbound.max_call_duration_s` (default 3600 s) is the time limit.
+- Nobody sends a request, so variables get their values from SIP headers
+  ([`telephony.attribute_variables`](/voice-api/agents#phone-menus-and-sip-headers))
+  or from your [agent-request webhook](/voice-api/webhooks#choosing-the-agent-for-each-inbound-call),
+  and otherwise from their defaults or an empty string. Give every variable an
+  inbound agent uses a sensible default; see
+  [Missing values](/voice-api/agents#missing-values).
+- The call's `customer` is `{"number": "<the caller>"}`, and it carries the
+  number's labels.
+- Credit is checked on every inbound call. A workspace without credit refuses
+  calls, like a number with no agent.
 - The built-in date and time variables use the number's `timezone` label when
   it holds a valid IANA zone, otherwise UTC.
 - To choose the agent per call (by caller, by time, from your CRM), set the
@@ -287,6 +347,23 @@ agent, and every call to it starts a call with `channel` `inbound`.
 | `ended` | Over |
 | `failed` | Could not be started or ran into an error |
 
+How a call moves through them:
+
+| Channel | Path |
+| --- | --- |
+| Web | `created` → `dispatched` → `in_progress` (the user joined) → `ended` |
+| Outbound | `created` → `dispatched` → `ringing` → `ended`, with `answered_at` set when the callee picked up |
+| Outbound, scheduled | `scheduled` → `created` → … as above; or `failed` (`schedule_expired`), or `ended` (`cancelled`) |
+| Inbound | `dispatched` → `in_progress` (the line is connected) → `ended` |
+
+Any of them can end in `failed` instead. After the conversation, the call
+stays in its last active status while the [post-call analysis](/voice-api/agents#analysis)
+runs (up to its `timeout_s`, 20 s by default), then turns `ended`.
+
+`answered_at` is set as soon as the line connects, before voicemail detection
+decides who answered, so a call that reached voicemail counts as answered.
+Use `disposition` to tell them apart.
+
 `status` says where a call is. To know **how it went**, read the fields set
 when it ends:
 
@@ -300,9 +377,10 @@ when it ends:
   | `user_hangup` | The caller or web user left, including a line that dropped after it was answered |
   | `agent_hangup` | The agent side closed without a more specific reason |
   | `api_hangup` | You ended it with `POST /api/v2/calls/{call_id}/hangup` |
-  | `no_answer` | Outbound, not answered |
+  | `no_answer` | Outbound, not answered, or voicemail detection could not tell who answered and `on_uncertain` is `hangup` |
   | `busy` | Outbound, the line was busy |
-  | `rejected` | Outbound, the callee declined |
+  | `rejected` | Outbound, the callee declined; or inbound, Omnia refused the call (`rejected_inbound`) |
+  | `cancelled` | A scheduled call you cancelled |
   | `voicemail` | Voicemail detection reached a machine |
   | `transferred` | The caller was transferred to a person or number |
   | `silence_timeout` | The caller stayed silent through every reprompt |
@@ -313,15 +391,31 @@ when it ends:
 <ResponseField name="end_reason_code" type="string">
   A stable, machine-readable reason. `ended_reason` repeats it,
   `end_reason` is the same in words, and `end_reason_detail` adds detail, such
-  as the reason the agent gave for ending the call. Common codes:
-
-  `agent_end_call`, `agent_hangup`, `session_completed`, `user_hangup`,
-  `line_dropped`, `api_hangup`, `silence_timeout`, `silence_hard_stop`,
-  `max_duration`, `no_answer`, `busy`, `rejected`, `rejected_inbound`,
-  `voicemail_left`, `voicemail_hangup`, `schedule_expired`, `cancelled`,
-  `transferred`, `participant_never_joined`, `dial_failed`, `media_failure`,
-  `connection_timeout`, `config_error`, `session_error`, `start_failed`.
+  as the reason the agent gave for ending the call. See the table below.
 </ResponseField>
+
+| `end_reason_code` | What happened | Usual `status` |
+| --- | --- | --- |
+| `agent_end_call` | The agent ended the call with its [`end_call`](/voice-api/tools#end-call) tool; `end_reason_detail` holds its reason | `ended` |
+| `agent_hangup`, `session_completed` | The agent side closed the call without a more specific reason | `ended` |
+| `user_hangup` | The caller or web user hung up | `ended` |
+| `line_dropped` | The line dropped after it was answered | `ended` |
+| `api_hangup` | You ended it with `POST /api/v2/calls/{call_id}/hangup` | `ended` |
+| `hung_up_before_start` | You hung up a call before an agent had been started for it | `ended` |
+| `silence_timeout`, `silence_hard_stop` | The caller stayed silent through every check-in, or past `hangup_after_s` | `ended` |
+| `max_duration` | The call reached its time limit | `ended` |
+| `transferred` | The caller was transferred | `ended` |
+| `voicemail_left`, `voicemail_hangup` | Voicemail detection reached a machine; a message was left, or the agent hung up | `ended` |
+| `no_answer`, `busy`, `rejected` | The callee did not answer, was busy, or declined | `ended` |
+| `cancelled` | A scheduled call was cancelled | `ended` |
+| `schedule_expired` | A scheduled call could not be placed before `latest_at` | `failed` |
+| `rejected_inbound` | An inbound call was refused (no agent, inbound off, no credit, a required variable missing…); `end_reason` names which | `failed` |
+| `participant_never_joined` | Nobody joined a web call within 2 minutes | `failed` |
+| `start_failed`, `never_started` | The agent could not be started for the call | `failed` |
+| `config_error` | The agent definition could not run, for example a model setting the model does not accept | `failed` |
+| `dial_failed`, `sip_trunk_failure` | The carrier could not place the call | `failed` |
+| `media_failure`, `connection_timeout`, `session_error`, `worker_error` | A runtime failure during the call | `failed` |
+| `room_finished_without_report` | The call ended without the agent reporting how; it can still turn `ended` if the report arrives late | `failed` |
 
 <Warning>
   Treat `end_reason_code` as an open set. New codes are added over time; code
@@ -331,8 +425,9 @@ when it ends:
 
 ## While the call runs
 
-These work on web and phone calls while the call is live. Once a call is over
-they answer `409 call_ended`.
+These work on web and phone calls while the call is live. There is no API to
+transfer, mute or press keys on a running call; those are things the agent
+does with its [tools](/voice-api/tools).
 
 ### Hang up
 
@@ -341,8 +436,18 @@ curl -X POST "https://api.omnia-voice.com/api/v2/calls/CALL_ID/hangup" \
   -H "X-API-Key: $OMNIA_API_KEY"
 ```
 
-`202` with the call. It ends with disposition `api_hangup`. On a `scheduled`
-call it cancels the call instead.
+`202` with the call as it was when you asked; the hang-up takes effect a
+moment later. It is safe to repeat:
+
+| The call is | What happens |
+| --- | --- |
+| Running | It ends with disposition `api_hangup` |
+| `created`, with no agent started yet | It ends at once, `end_reason_code` `hung_up_before_start`, no disposition |
+| `scheduled` | It is cancelled (`cancelled`) |
+| Already over | Nothing; `202` with the call |
+
+A `503 service_unavailable` means the hang-up could not be delivered; retry
+after a couple of seconds.
 
 ### Make the agent say something
 
@@ -403,8 +508,13 @@ it within a moment and records a `control.applied` [event](#events) with the sam
 <Note>
   Until the agent has joined (the `call.started` event), `say` and `instruct`
   answer `409 agent_not_joined`. For something the agent must always say at the
-  start, use its greeting instead.
+  start, use its greeting instead. Once the call is over they answer
+  `409 call_ended`; `409 call_not_reachable` or `502 telephony_error` mean the
+  message could not be delivered to the agent, so retry once.
 </Note>
+
+The `control.applied` event (recorded with the `lifecycle` category) says
+whether the agent applied it, with `ok` and, if not, `error`.
 
 ### Listen in
 
@@ -413,9 +523,11 @@ curl "https://api.omnia-voice.com/api/v2/calls/CALL_ID/listen-token" \
   -H "X-API-Key: $OMNIA_API_KEY"
 ```
 
-Returns a short-lived token for joining the call as a hidden listener: neither
-the caller nor the agent can see it, and it can neither speak nor send data.
-Pass `?identity=` to name the listener.
+Returns a token for joining the call as a hidden listener: neither the caller
+nor the agent can see it, and it can neither speak nor send data. It is
+accepted for 15 minutes. Pass `?identity=` to name the listener (a letter or
+digit, then letters, digits and `_ . : -`, up to 64 characters); without it the
+listener is `monitor-` followed by random characters.
 
 <ResponseField name="server_url" type="string">Where to connect.</ResponseField>
 <ResponseField name="token" type="string">The listener's credential.</ResponseField>
@@ -477,6 +589,13 @@ curl -X PATCH "https://api.omnia-voice.com/api/v2/calls/CALL_ID" \
   history stays complete.
 
 A call that is still running answers `409 call_active`. Hang it up first.
+
+**How long call data is kept.** Until you delete it. A workspace whose
+auto-delete setting in the dashboard is **keep nothing** has each
+call's conversation removed as soon as the call ends and is billed, exactly as
+if you had sent the `DELETE` yourself. To keep data for a fixed period, delete
+older calls on your side with `GET /api/v2/calls?created_at_lt=…` and
+`DELETE`.
 
 ## Listing calls
 
@@ -555,10 +674,15 @@ defaults are `lifecycle`, `transcript`, `tool`, `handoff` and `error`; `state`,
   unless you need it.
 </Warning>
 
+Events can be read while the call is still running: page through with
+`cursor` as new ones arrive. Event ids are not the same as webhook delivery
+ids. A cursor that is malformed or from another call answers
+`422 invalid_cursor`.
+
 <Tip>
   To be told when a call ends instead of polling, register a
-  [webhook](/voice-api/webhooks). The live event stream is not available on API
-  v2; read `/events` after the fact.
+  [webhook](/voice-api/webhooks). A pushed live event stream is not available
+  on API v2.
 </Tip>
 
 ## The report
@@ -573,13 +697,35 @@ call's outcome (`disposition`, `end_reason_code`) it holds:
 
 | Field | What |
 | --- | --- |
-| `transcript_text` | The conversation as plain text, one `AI:` or `User:` line per turn |
-| `messages_openai` | The same conversation as OpenAI-style chat messages, ready to pass to a model |
+| `transcript` | The conversation as a list of items, in order (below) |
+| `transcript_text` | The spoken conversation as plain text, one `AI:` or `User:` line per turn, without tool calls |
+| `messages_openai` | The conversation as OpenAI-style chat messages, tool calls and results included, ready to pass to a model |
+| `duration_s`, `end_reason`, `end_reason_detail` | As on the call |
+| `timings` | `session_started_at`, `answered_at`, `first_agent_speech_at`, `ended_at` |
 | `analysis` | The post-call analysis result, when the agent defines one |
-| `usage` | Usage entries for the models the call ran on |
+| `amd` | Outbound calls with voicemail detection: `category` (`human`, `machine-vm`, `machine-unavailable`, `machine-ivr`, `uncertain`), `reason`, what was heard (`transcript`) and how long it took (`delay_s`) |
+| `sip` | Phone calls: `sip_call_id`, the final SIP `status_code` and `status`, `disconnect_reason`, and the kept `headers` |
+| `usage` | One entry per model and kind (`llm`, `stt`, `tts`, plus the end-of-turn and interruption models): `provider`, `model`, token counts, `audio_duration_s`, `characters`, `requests` |
 | `recording` | When recording is on: `status` (`started`, `stopping`, `completed`, `failed`), and once `completed`, `location`, `duration_s` and `size_bytes` |
 | `transfers` | Transfers attempted and their results |
 | `agent_path` | The agents the caller passed through |
+| `errors` | Problems during the call (a tool or model failure) |
+
+Each `transcript` item has an `id` and a `kind`:
+
+| `kind` | Fields |
+| --- | --- |
+| `message` | `role` (`user` or `assistant`), `text`, and `interrupted` when the caller cut the agent off |
+| `tool_call` | `tool_name`, `invocation_id`, `arguments` |
+| `tool_result` | `tool_name`, `invocation_id`, `output`, `is_error` |
+| `handoff` | `from_agent`, `to_agent` |
+
+`usage` is for your own analysis; you are billed per minute of call, not per
+token. See [Credits](/concepts/credits).
+
+Calls that never had a conversation (cancelled, expired, refused, or never
+started) have no report: `GET .../report` answers `404 report_not_found`.
+Neither does a call whose conversation you [deleted](#deleting-a-call).
 
 Values the agent collected with a `collect` tool, and payloads of tools marked
 sensitive, are replaced with `[redacted]` in the report and in events. The model
