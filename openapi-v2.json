@@ -8546,21 +8546,16 @@
               "instruct"
             ],
             "title": "Op"
-          },
-          "agent_identity": {
-            "type": "string",
-            "title": "Agent Identity"
           }
         },
         "type": "object",
         "required": [
           "control_id",
           "call_id",
-          "op",
-          "agent_identity"
+          "op"
         ],
         "title": "ControlResponse",
-        "description": "The control message was accepted; the agent applies it within a moment."
+        "description": "The control message was handed to the call; the agent applies it within a moment.\n\nThe agent's participant identity is not returned: it carries the media platform's job id,\nwhich customers have no use for and should not see."
       },
       "ConversationConfig": {
         "properties": {
