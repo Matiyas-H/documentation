@@ -374,8 +374,9 @@ Each such call becomes a [call](/voice-api/calls#inbound-calls) with `channel`
 `inbound`.
 
 When one of those fails, the call is **refused**: the caller hears "Sorry, this
-number is not available right now. Goodbye." (or your webhook's
-`reject.message`), and the call is recorded with `status` `failed`,
+number is not available right now. Goodbye." ("Sorry, we can't take your call
+right now. Please try again later. Goodbye." when the workspace is out of
+credit, or your webhook's `reject.message`), and the call is recorded with `status` `failed`,
 `disposition` `rejected`, `end_reason_code` `rejected_inbound`, and
 `end_reason` saying which check failed: `number_inactive`,
 `inbound_disabled`, `no_agent_assigned`, `insufficient_balance`,

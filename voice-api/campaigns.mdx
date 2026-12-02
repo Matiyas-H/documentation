@@ -228,8 +228,9 @@ Each returns `200` with the campaign.
 - **Resume** carries on where it stopped. It needs credit. Resuming before
   `earliest_at` puts the campaign back to `scheduled`.
 - **Cancel** cancels every customer not yet dialled. Calls in progress finish
-  normally. It cannot be undone, and `campaign.completed` fires with status
-  `cancelled`.
+  normally, and their customers are recorded as `completed` or `failed` when
+  they end; nobody is dialled again, even after a no-answer. It cannot be
+  undone, and `campaign.completed` fires with status `cancelled`.
 
 Pausing or resuming a finished campaign answers `409 campaign_finished`;
 cancelling one changes nothing and answers `200`. A paused campaign whose

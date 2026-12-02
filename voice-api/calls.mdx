@@ -306,9 +306,13 @@ moment after). If it could not be placed before `latest_at`, it fails with
 did not choose.
 
 Everything about the call (agent, variables, overrides) is fixed when you
-schedule it. The from-number's carrier is only checked when the call is
-placed, so a number that loses its carrier in between fails the call then,
-with `start_failed`.
+schedule it. What can change in the meantime is checked again when the call is
+placed: if the from-number was deleted, is no longer active, no longer allows
+outbound calls or has lost its carrier route, or the workspace has run out of
+credit, the call fails with `start_failed` instead of ringing anyone, and
+`end_reason_detail` says why (`phone_number_not_found`,
+`phone_number_inactive`, `outbound_not_enabled`, `outbound_trunk_missing`,
+`insufficient_balance`).
 
 To cancel a scheduled call, `DELETE` it or `POST .../hangup`.
 
@@ -352,7 +356,7 @@ How a call moves through them:
 | Channel | Path |
 | --- | --- |
 | Web | `created` → `dispatched` → `in_progress` (the user joined) → `ended` |
-| Outbound | `created` → `dispatched` → `ringing` → `ended`, with `answered_at` set when the callee picked up |
+| Outbound | `created` → `dispatched` → `ringing` → `in_progress` (the callee picked up) → `ended`; an unanswered call goes from `ringing` to `ended` |
 | Outbound, scheduled | `scheduled` → `created` → … as above; or `failed` (`schedule_expired`), or `ended` (`cancelled`) |
 | Inbound | `dispatched` → `in_progress` (the line is connected) → `ended` |
 
@@ -496,8 +500,7 @@ Both answer `202`:
   "accepted": true,
   "control_id": "…",
   "call_id": "…",
-  "op": "say",
-  "agent_identity": "…"
+  "op": "say"
 }
 ```
 
@@ -557,7 +560,7 @@ carries:
 | `campaign_id` | The [campaign](/voice-api/campaigns) that placed it, if any |
 | `schedule` | `earliest_at` and `latest_at`, for scheduled calls |
 | `created_at`, `started_at`, `answered_at`, `ended_at` | Timings |
-| `duration_s` | Length in seconds |
+| `duration_s` | Talk time in seconds, from the answer to the end; `0` for a call nobody answered, however long it rang. Billing uses it |
 | `disposition`, `end_reason_code`, `end_reason`, `end_reason_detail` | How it ended |
 | `analysis` | The post-call [analysis](/voice-api/agents#analysis), once it ran: `status` (`done`, `skipped`, `error`), `summary`, `success`, `structured_data` |
 

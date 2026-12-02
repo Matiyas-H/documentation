@@ -397,10 +397,9 @@ app.post("/webhooks/omnia", express.raw({ type: "*/*" }), async (req, res) => {
 
 The caller hears ringing while your server decides, so the request has a
 **5 second** limit and is **not retried**. Answer from what you can look up
-quickly, and fall back to `{}` rather than wait on a slow system. Aim for well
-under 3 seconds: the caller is already waiting, and a slow answer can make the
-platform ask again for the same call. Key any side effects on `sip_call_id`,
-which is the same on every request for one phone call.
+quickly, and fall back to `{}` rather than wait on a slow system: every second
+here is a second of ringing for the caller. `sip_call_id` is the same on every
+event of one phone call, so key any side effects on it.
 
 If the request fails (a timeout, a non-2xx status, a body that is not a valid
 answer or over 256 KB, an endpoint that was deleted or disabled), the call is
