@@ -18,7 +18,7 @@ does not.
 {
   "tools": [
     { "type": "end_call" },
-    { "type": "transfer", "targets": [ { "name": "nurse", "destination": "tel:+358401234567", "description": "The on-call nurse, for anything medical." } ] }
+    { "type": "transfer", "targets": [ { "name": "nurse", "destination": "tel:+15555550100", "description": "The on-call nurse, for anything medical." } ] }
   ],
   "agents": [
     { "id": "main", "instructions": "...", "tools": ["end_call", "transfer"] }
@@ -46,7 +46,28 @@ with `/api/v2/tools` and shared by many agents; see
 
 "Offered on" is each type's default `channels` (`inbound`, `outbound`, `web`).
 Set `channels` on a tool to narrow it; validation warns about a tool that would
-never be offered on the channels its agent is used on.
+never be offered on the channels its agent is used on. Some combinations are
+refused outright: a `transfer` cannot include `web`, a `client_action` must be
+exactly `["web"]`, and a `collect` tool for `digits` is phone-only.
+
+### How the model uses a tool
+
+The language model sees each tool as a function: a name, your `description`,
+and the `parameters` it can fill in. On every turn it decides from the
+conversation whether to answer in words or call one or more functions. When it
+calls one, the platform runs the tool, gives the model the result, and the
+model continues, up to `conversation.max_tool_steps` rounds (default 3) for one
+reply. While a tool runs the caller hears the [filler](#fillers-and-long-running-tools)
+or the [thinking sound](/voice-api/agents#background-sound) if you set one,
+otherwise silence.
+
+Arguments are checked against `parameters` before the tool runs. If the model
+leaves out a required argument or sends the wrong type, the tool does not run
+and the model is told what was wrong ("Invalid arguments for lookup_invoice at
+'invoice_number': …"), so it can ask the caller and try again.
+
+Names starting with `transfer_to_` or `handoff_to_`, and the names
+`tool_search` and `call_tool`, are reserved for functions the platform creates.
 
 ### Fields most tools share
 
@@ -60,6 +81,8 @@ never be offered on the channels its agent is used on.
   it as a trigger condition, not documentation: *"Look up an invoice. Use
   whenever the caller gives an invoice number or asks how much they owe."* See
   [The description is the trigger](/tools/overview#the-description-is-the-trigger).
+  Up to 2048 characters for `http` and `client_action` tools, 1024 for the
+  others. [Variables](/voice-api/agents#variables) are not filled in here.
 </ResponseField>
 
 <ResponseField name="on_duplicate" type="enum">
@@ -100,6 +123,20 @@ function definition for any language model:
 Describe each property too: the model reads property descriptions to decide what
 to put in them.
 
+`parameters` takes a deliberately small part of JSON Schema, the part every
+language model handles reliably:
+
+- the root is `{"type": "object", ...}`;
+- keywords: `type`, `description`, `properties`, `required`, `items`, `enum`,
+  `minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`,
+  `pattern`, `format`, `default`, `title`, and `additionalProperties` as
+  `true` or `false`;
+- no `$ref`, `anyOf`, `oneOf` or `allOf`; arrays need `items`;
+- at most 6 levels deep and 64 properties per object.
+
+Use `enum` wherever the answer is one of a known set (`"enum": ["morning",
+"afternoon"]`): the model then cannot invent a value your API rejects.
+
 ### The request
 
 `request` is the HTTP call the tool makes.
@@ -108,11 +145,27 @@ to put in them.
 | --- | --- | --- |
 | `url` | | Required. `http://` or `https://`, up to 2048 characters. |
 | `method` | `POST` | `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. |
-| `query` | | Up to 20 query parameters, merged with the URL's own. A value that is exactly one `{{args.name}}` is left out when the model did not give that argument. |
-| `body_template` | | The JSON body. Without one, the arguments not used in the URL or query are sent as the body (`POST`, `PUT`, `PATCH`) or the query string (`GET`, `DELETE`). With one, only what the template uses is sent. |
-| `content_type` | `json` | `json`, or `form` for `application/x-www-form-urlencoded`. |
+| `query` | | Up to 20 query parameters (values up to 2048 characters), merged with the URL's own. A value that is exactly one `{{args.name}}` is left out when the model did not give that argument. |
+| `body_template` | | The JSON body, up to 16,000 characters. Without one, the arguments not used in the URL or query are sent as the body (`POST`, `PUT`, `PATCH`) or the query string (`GET`, `DELETE`). With one, only what the template uses is sent; a key whose value is an optional argument the model did not give is left out. `GET` and `DELETE` cannot have one. |
+| `content_type` | `json` | `json`, or `form` for `application/x-www-form-urlencoded` (not with `GET` or `DELETE`). |
 | `headers` | | Up to 30 headers. |
 | `auth` | | Credentials. [Below](#authentication). |
+
+Every `{{args.name}}` must be a property in `parameters`, or validation fails.
+
+<Warning>
+  A tool needs a `request` to do anything. A tool saved without one passes
+  validation, but every call to it fails with "not configured for server-side
+  execution", and the model tells the caller it could not help. The same
+  happens to a function definition copied from OpenAI or Anthropic straight
+  into `tools`: it is accepted as a tool with no request. Convert those with
+  [`normalize-tool`](#importing-tool-definitions) and add the request.
+</Warning>
+
+Every request also carries an `X-Call-Id` header with the call's id, and the
+[idempotency header](#timeouts-and-retries) with the invocation id, so your
+logs can tie a request to a call. Redirects are not followed: answer the final
+URL directly.
 
 ### Placeholders
 
@@ -120,8 +173,10 @@ to put in them.
 | --- | --- | --- |
 | `{{args.name}}` | `url`, `query`, `body_template` | When the tool runs, from the model's arguments. URL-encoded in the URL. |
 | `{{vars.name}}` | `url`, `query`, `body_template`, header values | When the call starts, from the call's [variables](/voice-api/agents#variables) |
-| `{{call.id}}`, `{{call.channel}}`, `{{call.caller_number}}`, `{{call.called_number}}` | `url`, `query`, `body_template` | When the call starts |
+| `{{call.id}}`, `{{call.channel}}`, `{{call.caller_number}}`, `{{call.called_number}}` | `url`, `query`, `body_template`, header values | When the call starts |
 | `{{secrets.NAME}}` | whole header values, `auth` | From your stored [secrets](#secrets) |
+
+`{{vars.name}}` and `{{call.*}}` also work in transfer SIP `headers`.
 
 In `body_template`, a string that is exactly one `{{args.name}}` keeps the
 argument's JSON type, so a number stays a number and a list stays a list.
@@ -163,8 +218,10 @@ with `bearer`) is rejected, because one of them would silently win.
 
 ### What the model sees
 
-Without `response`, the model gets your response body. `response` shapes
-what it sees, in this order:
+Without `response`, the model gets your response body as text, cut at 16,000
+characters; an empty body reads as `ok`. Responses over 1 MB fail the tool
+("returned a response that is too large"). `response` shapes what the model
+sees, in this order:
 
 1. **`redact`**: up to 50 JSON Pointers (`/customer/iban`) removed first.
    Redacted fields never reach the model, the call's events or its report.
@@ -175,10 +232,15 @@ what it sees, in this order:
 4. **`max_chars`** (default 4000, 100–16000): longer results are cut.
 
 Trimming the response is worth doing: a model reading three fields answers
-faster, and more accurately, than one reading a 40-field record.
+faster, and more accurately, than one reading a 40-field record. `redact` and
+`extract` need a JSON response; on any other body the tool fails. An `extract`
+pointer that matches nothing gives an empty value rather than an error, so
+check your pointers against a real response.
 
 ### When it fails
 
+A response counts as failed when the status is not `2xx` (in `direct` mode,
+`400` or above), when the connection fails, or when it times out.
 `errors.messages` sets what the model is told when your API fails, so it can say
 something useful instead of guessing. Keys are an exact status (`"404"`), a
 class (`"4xx"`, `"5xx"`), `"timeout"` or `"default"`; the most specific match
@@ -195,18 +257,25 @@ error detail from your response to the message.
 | --- | --- | --- |
 | `timeout_ms` | `10000` | Per attempt, 100–120000. |
 | `retries` | `0` | Extra attempts (0–3) after a `retry_on` status, a connection error or a timeout. |
-| `retry_on` | | Statuses to retry, 400–599, up to 10. `Retry-After` is honoured up to 5 s. |
+| `retry_on` | `[502, 503, 504]` | Statuses to retry, 400–599, up to 10. `Retry-After` is honoured up to 5 s. |
 | `backoff_ms` | `300` | Delay before retry n is `backoff_ms × 2^(n-1)`, with jitter, at most 5 s (100–5000). |
 | `idempotency_header` | `Idempotency-Key` | Header carrying the invocation id, identical on every attempt. `null` sends none. |
 | `cancellable` | `false` | The model may cancel the call while it runs (read-only tools). |
+
+The longest the caller can wait on one tool call is roughly
+`(retries + 1) × timeout_ms`, plus up to 5 s between attempts. Keep that well
+under 10 seconds for anything the caller waits on, or make the tool
+[`async`](#fillers-and-long-running-tools).
 
 ### Fillers and long-running tools
 
 A silent pause while your API works sounds like a dropped call.
 
 - **`execution.filler`** speaks `text` (up to 300 characters) if the tool is
-  still running after `delay_ms` (default 1500), and can repeat it every
-  `repeat_every_ms` (2000–60000), up to `max_repeats` times (1–10).
+  still running after `delay_ms` (default 1500, 0–30000), and can repeat it
+  every `repeat_every_ms` (2000–60000), up to `max_repeats` times (1–10). A
+  tool that answers within `delay_ms` says nothing extra, so a fast API never
+  triggers it.
 - **`execution.mode: "async"`** is for work that takes longer than a
   conversation can wait. The model is told `start_message` at once ("Quote
   generation started") and the conversation carries on; the result reaches the
@@ -320,10 +389,55 @@ per target, `transfer_to_<target name>`; agents list the tool by its own `name`
 | `mode` | `cold` | `cold` hands the call straight over. `warm` rings the person first and briefs them while the caller waits, then connects the two. |
 | `announcement` | | Said to the caller before a cold transfer, up to 500 characters. |
 | `cold` | | `play_dialtone`, `ringing_timeout_s` (default 30, 5–120), and up to 10 `X-` SIP `headers`. A target can override these with its own `cold`. |
-| `warm` | | `ringing_timeout_s`, `hold_audio` (a [clip](/voice-api/agents#audio) for the caller to hear; `null` for silence), `briefing_instructions` for what to tell the person, `caller_id`, and `X-` `headers`. |
+| `warm` | | `ringing_timeout_s`, `hold_audio` (a [clip](/voice-api/agents#background-sound) for the caller to hear; default the built-in `hold_music` at volume 0.8; `null` for silence), `briefing_instructions` for what to tell the person, `caller_id`, `dtmf` (keys to press once the person's line answers, such as an extension, `0-9 * # w`), and `X-` `headers`. |
+
+The model sees one function per target, `transfer_to_<name>`, described as
+"Transfer the call." followed by the target's `description`, with an optional
+`reason` argument. Write target descriptions that tell targets apart ("for
+anything about an existing invoice" versus "for new orders"), since that is
+all the model has to choose by.
+
+**Cold transfer, step by step.**
+
+1. The agent finishes what it is saying, then speaks `announcement`, which
+   cannot be interrupted.
+2. The call is handed to the destination. The caller hears ringing (or the
+   dial tone with `play_dialtone`).
+3. When the carrier confirms the transfer (within `ringing_timeout_s`), the
+   agent leaves the call: `disposition` `transferred`, a `transfer.completed`
+   event and webhook. What happens after the hand-over is between the caller
+   and your destination and is not part of the agent's call.
+4. If it fails (refused, no answer, busy, a SIP error), the agent says the target's
+   `failure_message` (or apologises in its own words) and carries on helping.
+   A `transfer.failed` event and webhook carry the reason.
+
+**Warm transfer, step by step.**
+
+1. The caller is put on hold and hears `hold_audio`.
+2. The platform dials the person, as `caller_id`. By default that is the
+   number the call came from on outbound calls, and the number that was called
+   on inbound calls, so the person sees your business number.
+3. When they answer, the agent briefs them privately: the conversation so far
+   and your `briefing_instructions` ("Tell them who is calling and what they
+   need. Ask if they can take the call.").
+4. The caller and the person are connected, and the agent leaves. If the
+   person does not answer or declines, the caller is taken off hold and the
+   agent carries on, as for a failed cold transfer.
 
 Warm transfers cost a little time but spare the person picking up from asking
 the caller to repeat everything.
+
+<Note>
+  Destinations are `tel:+<E.164>` or `sip:user@host`. A cold transfer asks the
+  caller's carrier to move the call (a SIP `REFER`), and the carrier places and
+  charges the onward leg. On an automatically configured
+  [Twilio connection](/voice-api/phone-numbers#carrier-connections) this is
+  switched on for you, and the person who picks up sees the original caller's
+  number. On a generic SIP connection, your carrier or PBX must accept `REFER`
+  to the destinations you use, or cold transfers fail. A warm transfer dials
+  the person itself, out through the call's carrier connection, like an
+  outbound call.
+</Note>
 
 ## End call
 
@@ -339,13 +453,31 @@ when the caller hangs up or a [limit](/voice-api/agents#limits) is reached.
 | `allowed_during_greeting` | `false` | |
 | `reasons` | | Up to 10 lowercase reason codes, such as `resolved` or `wrong_number`. The model must pick one, and it is recorded on the call as `end_reason_detail`, which makes "why did calls end?" a query rather than a transcript read. |
 
-The tool is registered as `end_call`; list it by that name.
+The tool is registered as `end_call`; list it by that name. A definition can
+have one `end_call` tool.
+
+The model sees a built-in description of when to end a call, with your
+`description` appended, and, when `reasons` is set, a required `reason` argument limited to
+your codes (a value outside them is recorded as `unspecified`). When it calls
+the tool, the agent finishes its current sentence, says goodbye (`goodbye_text`
+word for word, or a goodbye written from `goodbye_instructions`), waits
+`delay_ms`, and hangs up. The call ends with `disposition` `completed`,
+`end_reason_code` `agent_end_call` and the reason in `end_reason_detail`.
+
+<Tip>
+  Without `end_call`, the agent can only *say* goodbye, and then sits on the
+  line until the caller hangs up or the silence handling ends the call. Give
+  every agent that should close conversations the tool, and tell it in its
+  instructions when to use it.
+</Tip>
 
 ## Send DTMF
 
 `{"type": "send_dtmf"}` lets the model press keys on the line, for example to
-dial an extension in someone else's phone menu. It has no settings. To let the
-agent work through whole menus on outbound calls, see
+dial an extension in someone else's phone menu. The model fills one argument,
+`digits`: up to 32 of `0-9`, `*`, `#` and `A`–`D`, pressed 0.3 seconds apart.
+You can set `name` and `channels`; the description is fixed. To let the agent
+work through whole menus on outbound calls, see
 [`telephony.ivr_navigation`](/voice-api/agents#phone-menus-and-sip-headers).
 
 ## Collect
@@ -378,8 +510,29 @@ transcript.
 | `num_digits` | | `digits` only, and required for it: 1–32. |
 | `dtmf_timeout_ms`, `stop_key` | `4000`, `#` | `digits` only: wait for the next key (1000–15000), and the key that ends input early. |
 
-An option on a field it does not apply to fails validation. Captured values
-reach you in the `collect.completed` [webhook](/voice-api/webhooks).
+An option on a field it does not apply to fails validation. `name_parts`
+defaults to first and last name. With `stop_key: null`, digit input ends only
+at `num_digits` or the timeout. `on_duplicate: "replace"` is not allowed.
+
+**How a capture runs.** The model calls the tool with no arguments. A short,
+focused sub-conversation then takes over: it asks for the value (or picks it
+from what the caller already said, unless `require_explicit_ask`), handles
+spelling and corrections, reads it back for confirmation, and hands the result
+back to the agent, which carries on. For `digits`, the caller types on the
+keypad; the keys go to the capture, not to the agent.
+
+**Where the value goes.** It is stored encrypted with the call. Everywhere
+else (the transcript, events, the report, webhooks, the post-call analysis)
+shows only the masked preview. The `collect.completed`
+[webhook](/voice-api/webhooks) tells you a value was captured, with its
+preview; the value itself never leaves in a webhook.
+
+<Warning>
+  `credit_card` values are never given to the model, even with
+  `return_value_to_llm: true`: the model is only told the value was captured
+  and stored securely. If something must act on the card number during the
+  call, have your own system collect it.
+</Warning>
 
 ## Client actions
 
@@ -401,6 +554,20 @@ only.
 | `destination` | `first_user` | The call's web user, or `{"attribute": "...", "value": "..."}` for the participant whose attribute matches. |
 
 Payloads over 15 KiB are refused before they are sent.
+
+What the model is told:
+
+| Situation | The model gets |
+| --- | --- |
+| `wait_for_response: false` | "Sent to the user's app." straight away |
+| Your app answers | The answer, cut to `result_max_chars`; an empty answer reads as `ok` |
+| Your app throws, times out, or is not connected | `error_message`, or a default message saying the app could not do it |
+
+`on_duplicate: "replace"` is not allowed for client actions.
+
+In the browser, your page registers a handler for `rpc_method` with the client
+library it joined the call with. It receives the arguments as a JSON string
+(or the envelope), and whatever it returns is the answer.
 
 ## MCP servers
 
@@ -424,10 +591,24 @@ toolset, under the tool's `name`.
 | `transport` | `streamable_http` | Or `sse`. |
 | `auth`, `headers` | | `bearer` or `api_key` auth, and up to 30 headers; secrets as `{{secrets.NAME}}` references with the `mcp` scope. |
 | `allowed_tools` | | Only these server tools are offered. Recommended: a server that adds a tool later should not silently hand it to your agent. |
-| `tool_options` | | Per server tool, up to 50: `cancellable`, `on_duplicate`, `duplicate_scope`, `report_progress`, `available_during_greeting`. With `allowed_tools` set, every key must be in it. |
+| `tool_options` | | Per server tool, up to 50: `cancellable` (default `false`), `on_duplicate` (default `allow`), `duplicate_scope` (default `name`), `report_progress` (default `false`), `available_during_greeting` (default `true`). With `allowed_tools` set, every key must be in it. |
 | `timeout_ms` | `30000` | Per tool call (1000–300000). |
-| `connect_timeout_ms`, `sse_read_timeout_ms` | `10000`, `300000` | |
+| `connect_timeout_ms` | `10000` | 1000–60000. |
+| `sse_read_timeout_ms` | `300000` | 1000–3600000, `sse` transport only. |
 | `max_result_chars` | `4000` | Results are cut to this length (100–16000). |
+
+**How it works.** When the call starts, the platform connects to the server,
+lists its tools, keeps those in `allowed_tools`, and offers each one to the
+model **under the server's own tool name** with the server's description and
+parameters. The MCP tool's `name` (`calendar` above) is only how agents list
+the whole set. Tool calls then go to the server for the rest of the call.
+
+<Warning>
+  A server that cannot be reached when the call starts adds no tools, and the
+  call carries on without them: the agent simply cannot do what those tools
+  did. Watch your server's availability, and tell the agent in its instructions
+  what to say if it cannot book or look something up.
+</Warning>
 
 An MCP server on a private or internal address is refused when the call is
 created (`422 tool_destination_blocked`).

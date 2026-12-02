@@ -54,7 +54,8 @@
               "voice-api/campaigns",
               "voice-api/webhooks",
               "voice-api/models-and-voices",
-              "voice-api/errors"
+              "voice-api/errors",
+              "voice-api/faq"
             ]
           },
           {

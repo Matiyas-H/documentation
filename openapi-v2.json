@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Omnia Voice API v2",
-    "version": "2026-11-26",
+    "version": "2026-12-02",
     "description": "Build and run voice agents (speech-to-text → language model → text-to-speech) over HTTP.\n\nSame host and the same API keys as the rest of the Omnia Voice API. The key must belong to a\nworkspace with API v2 enabled. Requests that start calls or campaigns need\ncredit (402 otherwise). Gateway errors look like `{\"error\": {\"message\", \"code\"}}`; errors\nfrom the engine itself are passed through as problem documents (`code`, `detail`, `errors`).\nModel and voice specs use the provider `omnia`."
   },
   "servers": [
@@ -7929,9 +7929,197 @@
         "enum": [
           "web",
           "inbound",
-          "outbound"
+          "outbound",
+          "chat"
         ],
         "title": "Channel"
+      },
+      "ChatMessage": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "role",
+          "text"
+        ],
+        "title": "ChatMessage",
+        "description": "One message of the conversation."
+      },
+      "ChatMessageList": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ChatMessage"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "ChatMessageList"
+      },
+      "ChatReply": {
+        "properties": {
+          "chat_id": {
+            "type": "string",
+            "title": "Chat Id"
+          },
+          "message_id": {
+            "type": "string",
+            "title": "Message Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "failed",
+              "pending"
+            ],
+            "title": "Status"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ChatReplyMessage"
+            },
+            "type": "array",
+            "title": "Messages"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "chat_status": {
+            "type": "string",
+            "title": "Chat Status"
+          },
+          "replied_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replied At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chat_id",
+          "message_id",
+          "status",
+          "messages",
+          "chat_status"
+        ],
+        "title": "ChatReply",
+        "description": "The agent's answer to one user message."
+      },
+      "ChatReplyMessage": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "ChatReplyMessage"
+      },
+      "ChatResponse": {
+        "properties": {
+          "chat": {
+            "$ref": "#/components/schemas/CallResource"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ChatMessage"
+            },
+            "type": "array",
+            "title": "Messages"
+          },
+          "reply": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatReply"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "chat",
+          "messages"
+        ],
+        "title": "ChatResponse",
+        "description": "A chat and its conversation so far."
       },
       "ChecklistItemResult": {
         "properties": {
@@ -8216,6 +8404,7 @@
             "uniqueItems": true,
             "title": "Channels",
             "default": [
+              "chat",
               "inbound",
               "outbound",
               "web"
@@ -8577,7 +8766,8 @@
           "agent_id": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
               },
               {
                 "type": "null"
@@ -8585,7 +8775,125 @@
             ],
             "title": "Agent Id"
           },
+          "agent_version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Version"
+          },
           "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentDefinition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "variables": {
+            "patternProperties": {
+              "^[A-Za-z_][A-Za-z0-9_]{0,63}$": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              }
+            },
+            "type": "object",
+            "maxProperties": 100,
+            "title": "Variables"
+          },
+          "labels": {
+            "patternProperties": {
+              "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$": {
+                "type": "string",
+                "maxLength": 256
+              }
+            },
+            "type": "object",
+            "maxProperties": 20,
+            "title": "Labels"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          },
+          "max_duration_s": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 14400,
+                "minimum": 30
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Duration S"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryMessage"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "History"
+          },
+          "customer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Customer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "overrides": {
             "anyOf": [
               {
                 "additionalProperties": true,
@@ -8595,13 +8903,14 @@
                 "type": "null"
               }
             ],
-            "title": "Agent"
+            "title": "Overrides"
           },
           "message": {
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 4000
+                "maxLength": 8000,
+                "minLength": 1
               },
               {
                 "type": "null"
@@ -8609,23 +8918,24 @@
             ],
             "title": "Message"
           },
-          "variables": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object",
-            "title": "Variables"
-          },
-          "metadata": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Metadata"
+          "idle_timeout_s": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 86400,
+                "minimum": 30
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idle Timeout S"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "CreateChatRequest",
-        "description": "Text-only session with an agent (not available yet)."
+        "description": "Start a text conversation with an agent (``agent_id`` or an inline ``agent``).\n\n``max_duration_s`` bounds the whole chat (30 minutes by default)."
       },
       "CreateOutboundCallRequest": {
         "properties": {
@@ -9526,6 +9836,7 @@
             "uniqueItems": true,
             "title": "Channels",
             "default": [
+              "chat",
               "inbound",
               "outbound",
               "web"
@@ -10328,6 +10639,7 @@
             "uniqueItems": true,
             "title": "Channels",
             "default": [
+              "chat",
               "inbound",
               "outbound",
               "web"
@@ -11094,6 +11406,7 @@
             "uniqueItems": true,
             "title": "Channels",
             "default": [
+              "chat",
               "inbound",
               "outbound",
               "web"
@@ -13216,6 +13529,27 @@
         ],
         "title": "SecretResource"
       },
+      "SendChatMessageRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "wait": {
+            "type": "boolean",
+            "title": "Wait",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "SendChatMessageRequest"
+      },
       "SendDtmfTool": {
         "properties": {
           "name": {
@@ -14739,7 +15073,7 @@
                   "$ref": "#/components/schemas/Channel"
                 },
                 "type": "array",
-                "maxItems": 3,
+                "maxItems": 4,
                 "minItems": 1
               },
               {
@@ -14898,6 +15232,18 @@
               }
             ],
             "title": "Description"
+          },
+          "schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema"
           }
         },
         "additionalProperties": false,

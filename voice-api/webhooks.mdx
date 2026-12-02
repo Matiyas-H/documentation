@@ -27,9 +27,11 @@ curl -X POST "https://api.omnia-voice.com/api/v2/webhook-endpoints" \
 ```
 
 <ParamField body="url" type="string" required>
-  Where deliveries are posted. 8 to 2048 characters. The address must be
-  reachable from the public internet: URLs that resolve to private or internal
-  networks are not delivered to.
+  Where deliveries are posted: an absolute `https://` URL, 8 to 2048
+  characters, without a username, password or `#fragment`. The address must be
+  reachable from the public internet: a host name that resolves to a private
+  or internal network is accepted when you create the endpoint but never
+  delivered to, so check it resolves publicly.
 </ParamField>
 
 <ParamField body="event_types" type="string[]">
@@ -71,6 +73,10 @@ The response is `201` with the endpoint and its signing secret:
   your secret manager straight away; if you lose it, rotate it.
 </Warning>
 
+The secret looks like `whsec_` followed by 43 characters. Use the **whole
+string**, prefix included, as the HMAC key. A workspace can have up to 20
+endpoints (`409 webhook_endpoint_limit` beyond that).
+
 ## Managing endpoints
 
 | Request | What it does |
@@ -91,13 +97,13 @@ an event, send the complete new list.
 | `call.started` | The agent joined the call | — |
 | `call.ringing` | An outbound call is ringing (phone calls only) | — |
 | `call.answered` | The callee answered, or the web participant joined | — |
-| `call.voicemail_detected` | Voicemail detection reached a voicemail system or an unavailable mailbox | `amd` |
-| `call.ended` | The call ended | `report`; `transcript` with `include_transcript` |
-| `call.failed` | The call ended as `failed` | `report` |
+| `call.voicemail_detected` | Voicemail detection reached a voicemail system (`amd.category` `machine-vm`) or an unavailable mailbox (`machine-unavailable`) | `amd` |
+| `call.ended` | Any call reached its end, including ones refused, cancelled or never answered | `report` (when the call had one); `transcript` with `include_transcript` |
+| `call.failed` | The call ended as `failed`. Sent **as well as** `call.ended`, not instead of it | `report` |
 | `call.transcript_ready` | The final transcript was stored | `transcript` |
-| `call.analysis_ready` | The [post-call analysis](/voice-api/agents#analysis) was stored (agents with `analysis` only) | `analysis` |
+| `call.analysis_ready` | The [post-call analysis](/voice-api/agents#analysis) was stored (agents with `analysis` only), including when it was `skipped` or ended in `error` | `analysis` |
 | `transfer.completed` / `transfer.failed` | A cold or warm transfer finished | `transfer`: `target`, `mode`, `reason`, `detail` |
-| `recording.completed` | The recording was uploaded | `recording`: `status`, `location`, `duration_s`, `size_bytes`, … |
+| `recording.completed` | The recording was uploaded | `recording`: `egress_id` (the recording's id, `rec_…`), `status`, `location`, `duration_s`, `size_bytes`, … |
 | `recording.failed` | The recording could not start or upload | `recording`: `status`, `error` |
 | `collect.completed` | A `collect` tool captured a value | `collect`: `tool_name`, `field`, a masked `preview` |
 | `call.inbound_request_failed` | A number's agent-request webhook failed or timed out and the fallback was used | `inbound_request` |
@@ -105,8 +111,8 @@ an event, send the complete new list.
 | `campaign.completed` | Every contact is done, the campaign was cancelled, or its window closed | `campaign`; `call` is `null` |
 | `campaign.call.failed` | A contact was not reached and will not be retried | `campaign`, `customer`, `call` (when one was created) |
 
-Events that come from inside the call (`call.ringing`,
-`call.voicemail_detected`, `transfer.*`, `recording.failed`,
+Events that come from inside the call (`call.started`, `call.answered`,
+`call.ringing`, `call.voicemail_detected`, `transfer.*`, `recording.failed`,
 `collect.completed`) are only produced when the agent records the matching
 event category in its `events.categories`. The defaults (`lifecycle`,
 `transcript`, `tool`, `handoff`, `error`) cover all of them, so this only
@@ -121,15 +127,16 @@ matters if you narrowed that list.
 
 A phone number can also ask one of your webhook endpoints **which agent should
 answer** before it picks up. That is a request your server answers, not a
-notification, and it is described in
-[Phone numbers](/voice-api/phone-numbers).
+notification; see [Choosing the agent for each inbound call](#choosing-the-agent-for-each-inbound-call).
 
 ## Payload
 
 Every delivery is a `POST` with a JSON body of this shape:
 
 <ResponseField name="id" type="string">
-  The delivery id. The same value arrives in the `X-Voice-Event-Id` header.
+  The event id, `evt_` followed by 40 hex characters. The same value arrives in
+  the `X-Voice-Event-Id` header, on every retry, and on every endpoint that
+  receives the event.
 </ResponseField>
 
 <ResponseField name="type" type="string">
@@ -137,7 +144,8 @@ Every delivery is a `POST` with a JSON body of this shape:
 </ResponseField>
 
 <ResponseField name="created_at" type="string">
-  When the event happened (RFC 3339).
+  When the event happened, RFC 3339 in UTC with microseconds
+  (`2026-11-26T09:31:07.123456+00:00`).
 </ResponseField>
 
 <ResponseField name="data" type="object">
@@ -160,7 +168,9 @@ Every delivery is a `POST` with a JSON body of this shape:
     </ResponseField>
     <ResponseField name="campaign_id" type="string | null" />
     <ResponseField name="sip_call_id" type="string | null">
-      `null` for web calls.
+      A stable id of the phone call (`sip_…`): the same on every event of the
+      call and on the [agent request](#choosing-the-agent-for-each-inbound-call),
+      so you can join them up. `null` for web calls.
     </ResponseField>
     <ResponseField name="end_reason_code" type="string | null">
       Once the call has ended: a stable, machine-readable reason. Treat codes
@@ -176,7 +186,7 @@ Plus the event's own section from the [table above](#events).
 {
   "id": "EVENT_ID",
   "type": "call.ended",
-  "created_at": "2026-11-26T09:31:07Z",
+  "created_at": "2026-11-26T09:31:07.218403+00:00",
   "data": {
     "call": {
       "id": "CALL_ID",
@@ -184,8 +194,8 @@ Plus the event's own section from the [table above](#events).
       "status": "ended",
       "agent_id": "front-desk",
       "agent_version": 3,
-      "from_number": "+358401234567",
-      "to_number": "+358409876543",
+      "from_number": "+15555550100",
+      "to_number": "+15555550123",
       "disposition": "completed",
       "end_reason_code": "agent_end_call",
       "started_at": "2026-11-26T09:28:41Z",
@@ -199,9 +209,9 @@ Plus the event's own section from the [table above](#events).
     "agent_version": 3,
     "labels": { "team": "west" },
     "metadata": { "crm_ticket": "T-4821" },
-    "customer": { "number": "+358409876543", "name": "Aino Virtanen", "external_id": "cus_981" },
+    "customer": { "number": "+15555550123", "name": "Ada Lovelace", "external_id": "cus_981" },
     "campaign_id": null,
-    "sip_call_id": "...",
+    "sip_call_id": "sip_6b1e0c2d9a4f7e8b1c3d5a70",
     "end_reason_code": "agent_end_call",
     "end_reason_detail": "Caller's question was answered",
     "report": {
@@ -212,10 +222,213 @@ Plus the event's own section from the [table above](#events).
 }
 ```
 
-The call resource is shortened here; it has every field `GET /api/v2/calls/{call_id}`
-returns. `report` is the call report's summary without the transcript and
-usage, with `analysis` when the agent has one. For the full report, call
-`GET /api/v2/calls/{call_id}/report`.
+The call resource is shortened here. It has the fields
+`GET /api/v2/calls/{call_id}` returns, except the ones filled from the report
+(`usage`, `recording`, `transfers`, `agent_path`): read those from `report`.
+
+`report` is the [call report](/voice-api/calls#the-report) without the
+transcript and model usage: `disposition`, `end_reason`, `end_reason_code`,
+`end_reason_detail`, `duration_s`, `timings`, `agent_path`, `amd`,
+`transfers`, `recording`, `sip`, `errors`, and `analysis` when the agent has
+one. A call that never had a conversation has no report. For the full report,
+call `GET /api/v2/calls/{call_id}/report`.
+
+`transcript` (on `call.transcript_ready`, and on `call.ended` with
+`include_transcript`) is the report's `transcript` list, masked the same way:
+items of kind `message`, `tool_call`, `tool_result` and `handoff`.
+
+## Choosing the agent for each inbound call
+
+Normally a [phone number](/voice-api/phone-numbers) has one agent, and that
+agent answers every call. Set the number's `inbound.agent_source` to `webhook`
+and, before the call is answered, Omnia asks one of your endpoints what to do
+with it instead: which agent, with which variables, or whether to refuse or
+transfer the call. Use it to route by caller (a known customer goes to their
+account manager's agent), by time, or by what your CRM knows.
+
+```bash
+curl -X PATCH "https://api.omnia-voice.com/api/v2/phone-numbers/NUMBER_ID" \
+  -H "X-API-Key: $OMNIA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "inbound": {
+      "agent_source": "webhook",
+      "webhook_endpoint_id": "ENDPOINT_ID"
+    }
+  }'
+```
+
+`inbound` is replaced as a whole, so include the number's other inbound
+settings you have changed from their defaults; see
+[Phone numbers](/voice-api/phone-numbers).
+
+The endpoint is an ordinary [webhook endpoint](#creating-an-endpoint), and the
+request is signed with its secret exactly like a delivery, so the
+[verification code](#verifying-signatures) works unchanged. The request does
+not depend on the endpoint's `event_types`.
+
+### The request
+
+A `POST` with these headers:
+
+```
+X-Voice-Signature: t=1764149467,k=ENDPOINT_ID,v1=5f2c...e81a
+X-Voice-Event-Type: call.inbound_request
+X-Voice-Call-Id: CALL_ID
+```
+
+and this body:
+
+```json call.inbound_request
+{
+  "type": "call.inbound_request",
+  "call_id": "CALL_ID",
+  "tenant_id": "WORKSPACE_ID",
+  "phone_number_id": "NUMBER_ID",
+  "phone_number": "+15555550100",
+  "caller_number": "+15555550123",
+  "sip_call_id": "sip_6b1e0c2d9a4f7e8b1c3d5a70",
+  "sip_attributes": {
+    "sip.phoneNumber": "+15555550123",
+    "sip.trunkPhoneNumber": "+15555550100",
+    "sip.h.x-crm-id": "crm-77"
+  },
+  "labels": { "team": "west" },
+  "assigned_agent_id": "front-desk",
+  "assigned_agent_version": null,
+  "received_at": "2026-11-26T09:28:40Z"
+}
+```
+
+<ResponseField name="call_id" type="string">
+  The id the call will have once it is accepted. Every later webhook and
+  `GET /api/v2/calls/{call_id}` use it.
+</ResponseField>
+<ResponseField name="phone_number" type="string">
+  The number that was called (E.164).
+</ResponseField>
+<ResponseField name="caller_number" type="string | null">
+  Who is calling, when the carrier sent it.
+</ResponseField>
+<ResponseField name="sip_attributes" type="object">
+  `sip.phoneNumber` (the caller), `sip.trunkPhoneNumber` (the called number),
+  the SIP headers the number keeps (`sip.h.x-…`, see the number's
+  `include_headers`) and custom attributes. This is how a PBX or contact
+  centre hands you a customer id.
+</ResponseField>
+<ResponseField name="labels" type="object">
+  The phone number's labels.
+</ResponseField>
+<ResponseField name="assigned_agent_id" type="string | null">
+  The number's own agent: the one that answers if your endpoint does not.
+</ResponseField>
+
+### The answer
+
+Answer `2xx` with a JSON object. Every field is optional, and `{}` (or an empty
+body) means "answer with the number's own agent".
+
+<ParamField body="agent_id" type="string">
+  A stored agent that takes the call.
+</ParamField>
+<ParamField body="agent_version" type="integer">
+  Pin a version of `agent_id`. Default: the latest.
+</ParamField>
+<ParamField body="agent" type="object">
+  A complete [agent definition](/voice-api/agents), for an agent made up for
+  this one call. Validated like a stored one.
+</ParamField>
+<ParamField body="variables" type="object">
+  Values for the agent's [variables](/voice-api/agents#variables), up to 100
+  strings. Values filled from SIP headers are set first, so these win.
+</ParamField>
+<ParamField body="metadata" type="object">
+  Stored on the call as `metadata`, and returned on every webhook of the call,
+  exactly as if you had created the call yourself.
+</ParamField>
+<ParamField body="reject" type="object">
+  Refuse the call. `message` (up to 500 characters) is spoken to the caller
+  before hanging up; without it, the number's unavailable message is.
+</ParamField>
+<ParamField body="transfer_to" type="string">
+  Transfer the caller straight away, to `tel:+E164` or `sip:user@host`. The
+  transfer is made by an agent, so it needs one: name it with `agent_id` or
+  `agent`, or have one assigned to the number.
+</ParamField>
+
+When several are given, `reject` wins over `agent`, `agent` over `agent_id`,
+and `agent_id` over the number's own agent.
+
+The answer is checked strictly. A field not listed here, a `variables` value
+that is not a string, or a body over 256,000 bytes makes the whole answer
+`invalid_response` (and the [fallback](#time-limit-and-failures) applies). An
+answer that is valid but cannot be carried out does **not** fall back: an
+`agent_id` that does not exist, or an inline `agent` that does not validate,
+refuses the call, and a `transfer_to` that fails ends it after a short
+apology. Test those paths before you rely on them.
+
+The request carries a `User-Agent` of `voice-api-webhooks/<version>`, and at
+most 100 `sip_attributes`.
+
+```js Node.js (Express)
+app.post("/webhooks/omnia", express.raw({ type: "*/*" }), async (req, res) => {
+  if (!verifyOmniaSignature(req.get("X-Voice-Signature"), "/webhooks/omnia", req.body, secrets)) {
+    return res.sendStatus(401);
+  }
+  const body = JSON.parse(req.body.toString("utf8"));
+  if (body.type !== "call.inbound_request") {
+    res.sendStatus(204);          // an ordinary delivery
+    return enqueue(body);
+  }
+
+  // Keep this fast: the caller hears ringing until you answer.
+  const customer = await crm.findByPhone(body.caller_number, { timeoutMs: 1500 });
+  if (!customer) return res.json({});      // the number's own agent
+
+  res.json({
+    agent_id: customer.vip ? "vip-desk" : "front-desk",
+    variables: { customer_name: customer.firstName },
+    metadata: { crm_id: customer.id },
+  });
+});
+```
+
+### Time limit and failures
+
+The caller hears ringing while your server decides, so the request has a
+**5 second** limit and is **not retried**. Answer from what you can look up
+quickly, and fall back to `{}` rather than wait on a slow system. Aim for well
+under 3 seconds: the caller is already waiting, and a slow answer can make the
+platform ask again for the same call. Key any side effects on `sip_call_id`,
+which is the same on every request for one phone call.
+
+If the request fails (a timeout, a non-2xx status, a body that is not a valid
+answer or over 256 KB, an endpoint that was deleted or disabled), the call is
+not lost:
+
+- a number with its own agent: **that agent answers**;
+- a number without one: the call is **refused** with the number's unavailable
+  message.
+
+Either way the call records a `call.inbound_request_failed` event, and
+endpoints subscribed to it receive it as a webhook. Its `inbound_request` has
+`endpoint_id`, `fallback` (`assigned_agent` or `reject`) and `reason`:
+
+| `reason` | What went wrong |
+| --- | --- |
+| `timeout` | No answer within the time limit |
+| `request_failed` | The connection failed |
+| `status_<code>` | Your server answered with that non-2xx status |
+| `invalid_response` | Not a JSON object, a field of the wrong type, or over 256 KB |
+| `endpoint_not_found` / `endpoint_inactive` | The endpoint was deleted or set `active: false` |
+| `destination_blocked` | The URL resolves to a private or internal network |
+| `endpoint_secret_unreadable` | The endpoint's signing secret could not be read; rotate it |
+
+<Tip>
+  Give numbers that use the webhook an agent of their own anyway. Then an
+  outage on your side means callers reach a general agent instead of being
+  turned away.
+</Tip>
 
 ## Verifying signatures
 
@@ -374,30 +587,46 @@ curl -X POST "https://api.omnia-voice.com/api/v2/webhook-endpoints/ENDPOINT_ID/r
   -H "X-API-Key: $OMNIA_API_KEY"
 ```
 
-The response is the endpoint with its new `secret`. Because `k` in the
-signature is the endpoint id, it stays the same across a rotation and cannot
-tell you which secret signed a delivery. So rotate in this order:
+The response is the endpoint with its new `secret`. The old secret stops
+being used **at once**: every delivery from then on, retries of older events
+included, is signed with the new one. There is no overlap period, and `k` in
+the signature is the endpoint id, which stays the same, so it cannot tell you
+which secret signed a delivery. Rotate in this order to lose nothing:
 
 <Steps>
   <Step title="Accept both secrets">
-    Deploy your receiver with the current secret **and** a slot for the next
-    one: the examples above take a list and accept a match on any of them.
+    Deploy your receiver so it accepts a match on either the current secret
+    or a second, configurable one: the examples above take a list.
   </Step>
   <Step title="Rotate">
-    Call `rotate-secret` and put the new secret into that slot.
+    Call `rotate-secret` and put the new secret into the second slot straight
+    away. Deliveries that fail verification in the seconds between are
+    retried, so a short gap costs nothing.
   </Step>
   <Step title="Drop the old secret">
-    Once deliveries verify against the new secret, and retries signed before
-    the rotation have had time to arrive, remove the old one.
+    Once deliveries verify against the new secret, remove the old one.
   </Step>
 </Steps>
 
 ## Retries and acknowledging
 
-Answer with a **2xx status** as soon as the signature checks out. Anything
-else, or no answer, counts as a failed delivery, and failed deliveries are
-retried with exponential backoff for **up to 24 hours**. After that it is
-not retried again.
+Answer with a **2xx status** as soon as the signature checks out, within
+**10 seconds**. Anything else counts as a failed delivery: another status
+(redirects are not followed, so a `301` fails too), a connection error, or no
+answer in time.
+
+Failed deliveries are retried with exponential backoff: after about 5
+seconds, then 10, 20, 40… doubling up to a maximum of 2 hours between
+attempts, each with ±20% jitter. A delivery is attempted up to **20 times**,
+which spans roughly **19 hours**; after that it is dropped.
+
+- Setting the endpoint `active: false` (or deleting it) cancels its pending
+  retries for good. Turning it back on does not bring them back.
+- An endpoint that keeps failing is not switched off automatically; it keeps
+  receiving new events, and each one is retried as above.
+- There is no delivery log, no way to replay an event and no test event. To
+  test a receiver, place a test call, or rebuild missed events from the API
+  (below).
 
 Do the real work after you have answered, from a queue. A receiver that writes
 to a slow CRM before replying turns a slow afternoon at the CRM into a pile of

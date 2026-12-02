@@ -50,8 +50,9 @@ what is available and pick a voice.
 <Step title="Validate it">
 
 Validation is free and changes nothing. It catches what a call would otherwise
-fail on (an unknown model, a tool with no destination, a hand-off to an agent
-that does not exist) before anything is saved.
+fail on (an unknown voice, a misspelt field, a hand-off to an agent that does
+not exist, a secret that is not stored) before anything is saved, and warns
+about settings that will probably not do what you meant.
 
 ```bash
 curl -X POST "https://api.omnia-voice.com/api/v2/agents/validate" \
@@ -93,7 +94,7 @@ curl -X POST "https://api.omnia-voice.com/api/v2/calls/outbound" \
   -d '{
     "agent_id": "AGENT_ID",
     "from_number_id": "NUMBER_ID",
-    "to": "+358401234567"
+    "to": "+15555550100"
   }'
 ```
 

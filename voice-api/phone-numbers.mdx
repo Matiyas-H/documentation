@@ -57,6 +57,17 @@ curl -X POST "https://api.omnia-voice.com/api/v2/carrier-connections" \
 
 The response has `carrier_setup: "automatic"`.
 
+**What Omnia sets up in your Twilio account.** An Elastic SIP trunk for
+Omnia, with an origination URI that sends the trunk's calls to Omnia, a
+credential list for the calls Omnia places through it, and call transfer
+(SIP `REFER`) switched on, presenting the original caller's number. Each number
+you add is attached to that trunk. **Adding a number replaces its current
+voice configuration in Twilio** (a webhook, a TwiML app, another trunk), so
+calls to it reach Omnia from then on. Numbers you do not add are untouched.
+
+Stored Twilio credentials cannot be updated. If you rotate the key in Twilio,
+create a new connection (see [switching](#reading-and-deleting-connections)).
+
 </Tab>
 
 <Tab title="Generic SIP (manual)">
@@ -118,6 +129,19 @@ carrier:
   lose it, delete the connection and create a new one.
 </Warning>
 
+At your carrier:
+
+- Send inbound calls to `inbound.sip_uri`, over TCP, with the dialled number
+  in E.164 form as the user part (`+15555550100@…`). Calls for a number that is
+  not added to Omnia are refused.
+- With `digest` authentication, configure the username and password from
+  `inbound_credentials`. Authentication is enforced from the moment the first
+  number is added to the connection.
+- Allow calls from Omnia to your `outbound.address`, with the `username` and
+  `password` you gave, if any.
+- For cold [transfers](/voice-api/tools#transfer), accept SIP `REFER` to the
+  destinations your agents transfer to.
+
 </Tab>
 
 </Tabs>
@@ -135,10 +159,11 @@ curl "https://api.omnia-voice.com/api/v2/carrier-connections" -H "X-API-Key: $OM
 curl "https://api.omnia-voice.com/api/v2/carrier-connections/CONNECTION_ID" -H "X-API-Key: $OMNIA_API_KEY"
 ```
 
-A connection has `id`, `provider`, `name`, `status`, `carrier_setup`,
-`inbound` (`sip_uri`, `recommended_transport`, `authentication`, `username`),
-`outbound` (`address`, `transport`), `last_error`, `created_at` and
-`updated_at`. If calls stop arriving, look at `last_error` first.
+A connection has `id`, `provider`, `name`, `status` (`active`, or `deleting`
+while a delete is in progress), `carrier_setup`, `inbound` (`sip_uri`,
+`recommended_transport`, `authentication`, `username`), `outbound` (`address`,
+`transport`), `last_error` (why the last delete failed, if one did),
+`created_at` and `updated_at`.
 
 The list takes `limit` (1–200, default 50), `cursor`, `q` and the
 `created_at_gt` / `_ge` / `_lt` / `_le` filters, and answers
@@ -153,11 +178,13 @@ curl -X DELETE "https://api.omnia-voice.com/api/v2/carrier-connections/CONNECTIO
   -H "X-API-Key: $OMNIA_API_KEY"
 ```
 
-`204`. For an automatic Twilio connection this also removes the configuration
-Omnia made on your Twilio account. If that cleanup fails (for example because
-you already revoked the credentials), the delete fails rather than leave
-configuration behind unnoticed. Add `?force=true` to delete anyway, then tidy up
-the Twilio account yourself.
+`204`. A connection that still has numbers answers `409 connection_in_use`:
+delete its numbers first. For an automatic Twilio connection the delete also
+removes the configuration Omnia made on your Twilio account. If that cleanup
+fails (for example because you already revoked the credentials), the delete
+fails, the connection stays `deleting` with the reason in `last_error`, and
+nothing is left behind unnoticed. Add `?force=true` to delete anyway, then
+tidy up the Twilio account yourself.
 
 ### Numbers on the carrier account
 
@@ -167,7 +194,7 @@ curl "https://api.omnia-voice.com/api/v2/carrier-connections/CONNECTION_ID/avail
 ```
 
 For a Twilio connection, lists the numbers in that Twilio account so you can
-pick the ones to add.
+pick the ones to add. The list is not paged.
 
 <ResponseField name="e164" type="string">The number.</ResponseField>
 <ResponseField name="friendly_name" type="string">Its name in the carrier account.</ResponseField>
@@ -191,7 +218,7 @@ curl -X POST "https://api.omnia-voice.com/api/v2/phone-numbers" \
   -H "Content-Type: application/json" \
   -d '{
     "connection_id": "CONNECTION_ID",
-    "e164": "+358401234567",
+    "e164": "+15555550100",
     "agent_id": "AGENT_ID",
     "labels": { "timezone": "Europe/Helsinki" }
   }'
@@ -250,7 +277,7 @@ curl -X POST "https://api.omnia-voice.com/api/v2/phone-numbers" \
   -H "X-API-Key: $OMNIA_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "e164": "+358401234567",
+    "e164": "+15555550100",
     "twilio": { "account_sid": "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "auth_token": "…" },
     "agent_id": "AGENT_ID"
   }'
@@ -280,11 +307,36 @@ curl -X PATCH "https://api.omnia-voice.com/api/v2/phone-numbers/NUMBER_ID" \
 ```
 
 <Warning>
-  `inbound` and `overrides` are replaced **as a whole**. Sending
-  `{"inbound": {"allowed_callers": ["+358…"]}}` resets every other inbound
+  `inbound`, `overrides` and `labels` are replaced **as a whole**. Sending
+  `{"inbound": {"allowed_callers": ["+1555…"]}}` resets every other inbound
   setting to its default. Read the number, change the field, send the complete
   object back. `"overrides": {}` clears the overrides.
 </Warning>
+
+Changing `agent_id` clears a pinned `agent_version`; send both to pin the new
+agent. `overrides` are not validated when you save them, only when a call
+arrives, and a mistake there refuses every call to the number, so place a
+test call after changing them.
+
+**Statuses.** A number is `provisioning` while it is being attached to your
+carrier, `active` once calls can reach it, and `deleting` while it is being
+removed.
+
+**Errors.**
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 422 | `invalid_phone_number` | Not a valid E.164 number |
+| 422 | `number_not_in_carrier_account` | The number is not in the Twilio account |
+| 422 | `agent_not_found`, `webhook_endpoint_not_found` | The agent or webhook endpoint does not exist |
+| 422 | `agent_required` | `agent_version` without `agent_id` |
+| 422 | `webhook_endpoint_inactive` | The webhook endpoint is set `active: false` |
+| 409 | `number_in_use` | The number is already added, here or in another workspace |
+| 409 | `connection_in_use` | Deleting a connection that still has numbers |
+| 409 | `number_attached_elsewhere` | The number is routed to another SIP trunk in your Twilio account |
+| 409 | `number_not_active`, `connection_not_active`, `operation_in_progress` | The number or connection is being set up or removed; retry shortly |
+| 422 | `carrier_auth_failed`, `carrier_account_inactive` | Twilio refused the credentials, or the account is suspended or closed |
+| 502 | `carrier_error` | Twilio answered with an error; retry |
 
 An agent that is on a phone number cannot be deleted (`409`). Move its numbers
 first; otherwise those numbers would silently stop answering.
@@ -309,14 +361,33 @@ the carrier account.
 
 ## Inbound
 
-A call to a number reaches its agent when the number is inbound-enabled, has an
-agent (or picks one by webhook, below) and the workspace has credit. Each such
-call becomes a [call](/voice-api/calls#inbound-calls) with `channel` `inbound`.
+A call to a number reaches its agent when all of these hold:
 
-When one of those is missing, the call is refused: the caller hears a short
-"not available" message, and the refusal is recorded with `end_reason_code`
-`rejected_inbound`. Test a number yourself after every change to it, because a
-refused call gives the caller no other sign of what went wrong.
+- the number is `active` and `inbound_enabled`;
+- it has an agent, or picks one by [webhook](#inbound-settings);
+- the workspace has credit;
+- the agent, with the number's `overrides`, can run: its required
+  [variables](/voice-api/agents#missing-values) have values, its voices and
+  tool destinations are allowed, its secrets exist.
+
+Each such call becomes a [call](/voice-api/calls#inbound-calls) with `channel`
+`inbound`.
+
+When one of those fails, the call is **refused**: the caller hears "Sorry, this
+number is not available right now. Goodbye." (or your webhook's
+`reject.message`), and the call is recorded with `status` `failed`,
+`disposition` `rejected`, `end_reason_code` `rejected_inbound`, and
+`end_reason` saying which check failed: `number_inactive`,
+`inbound_disabled`, `no_agent_assigned`, `insufficient_balance`,
+`rejected_by_webhook`, `agent_not_found` or `invalid_agent_config`. Both
+`call.ended` and `call.failed` webhooks fire.
+
+Some calls are turned away before a call record exists, so they appear
+nowhere: a number that is not added to Omnia, a caller not in
+`allowed_callers`, and a caller who hangs up within the first few seconds.
+
+Test a number yourself after every change to it, because a refused call gives
+the caller no other sign of what went wrong.
 
 ### Inbound settings
 
@@ -339,7 +410,8 @@ The `inbound` object on a number:
   Which SIP headers of the incoming call are kept: `none`, `x_headers` or
   `all`. Kept `X-` headers can fill agent variables (the agent's
   `telephony.attribute_variables`), which is how a PBX or contact centre hands
-  over a customer id.
+  over a customer id. It is applied per carrier connection: the widest setting
+  among the connection's numbers applies to all of them.
 </ParamField>
 
 <ParamField body="media_encryption" type="enum" default="allow">
@@ -349,7 +421,7 @@ The `inbound` object on a number:
 <ParamField body="agent_source" type="enum" default="assigned">
   `assigned`: the number's agent takes every call. `webhook`: before the call is
   answered, Omnia asks your endpoint which agent takes it. See
-  [Webhooks](/voice-api/webhooks).
+  [Choosing the agent for each inbound call](/voice-api/webhooks#choosing-the-agent-for-each-inbound-call).
 </ParamField>
 
 <ParamField body="webhook_endpoint_id" type="string">
@@ -357,8 +429,10 @@ The `inbound` object on a number:
 </ParamField>
 
 <ParamField body="fallback_destination" type="string">
-  `tel:+E164` or `sip:user@host`. Used with the agent-request webhook; see
-  [Webhooks](/voice-api/webhooks).
+  `tel:+E164` or `sip:user@host`. Accepted and stored, but not used yet: when
+  the agent-request webhook fails, the number's own agent answers, or the call
+  is refused if the number has none. To send callers somewhere, have your
+  webhook answer with `transfer_to`.
 </ParamField>
 
 <Note>

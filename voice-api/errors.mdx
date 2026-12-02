@@ -120,7 +120,43 @@ through with its status unchanged:
   the field, as a list of keys and indexes), `msg` and `type`.
 </ResponseField>
 
-Some codes add fields of their own, as `missing` above.
+<ResponseField name="request_id" type="string">
+  The request's id: the `X-Request-Id` you sent, or one generated for it.
+  Quote it when you contact support.
+</ResponseField>
+
+`type`, `title`, `status` and `instance` are there too, as in any problem
+document (`instance` is an internal path, not the URL you called). Some codes
+add fields of their own, as `missing` above.
+
+### Engine error codes
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 402 | `insufficient_balance` | The engine's own credit check (a second line of defence behind the gateway's `INSUFFICIENT_BALANCE`); `reason` says why |
+| 404 | `agent_not_found`, `call_not_found`, `tool_not_found`, `phone_number_not_found`, `campaign_not_found`, `secret_not_found`, … | `<resource>_not_found`: no such resource in this workspace, or an `agent_version` that does not exist |
+| 404 | `report_not_found` | The call has no report: it never had a conversation, or the conversation was deleted |
+| 409 | `agent_exists`, `agent_in_use`, `tool_name_exists`, `tool_in_use`, `secret_conflict`, `webhook_endpoint_limit` | A conflict with what already exists; see the resource's page |
+| 409 | `call_active`, `call_ended`, `agent_not_joined`, `call_not_reachable` | The call is not in a state that allows this |
+| 409 | `idempotency_key_reused` | The idempotency key was already used for a different kind of call |
+| 409 | `campaign_finished` | Pausing or resuming a campaign that is over |
+| 422 | `validation_error` | The body does not match the schema; `errors[].loc` starts with `"body"`. Includes unknown fields, which are refused rather than ignored |
+| 422 | `invalid_agent` | The agent definition does not validate |
+| 422 | `invalid_overrides`, `invalid_variable`, `missing_variable` | The call's overrides or variables do not work with the agent |
+| 422 | `invalid_agent_config` | The agent cannot run as resolved for this call |
+| 422 | `tool_destination_blocked` | A tool or MCP server address resolves to a private network |
+| 422 | `voice_unavailable`, `voice_model_mismatch` | The voice was retired or removed, or does not run on the chosen model |
+| 422 | `agent_required` | No agent given, and none to fall back on |
+| 422 | `invalid_phone_number`, `phone_number_inactive`, `outbound_not_enabled`, `outbound_trunk_missing` | See [Outbound calls](/voice-api/calls#outbound-calls) |
+| 422 | `idempotency_key_mismatch`, `invalid_idempotency_key` | The header and body keys differ, or the key is over 128 characters |
+| 422 | `invalid_cursor` | A cursor that was not returned by this list |
+| 502 | `telephony_error`, `carrier_error` | The telephony layer or your carrier answered with an error; retry |
+| 503 | `service_unavailable`, `no_worker_available`, `dispatch_failed`, `billing_unavailable` | Temporarily unable; retry with backoff |
+| 500 | `internal_error`, `report_unavailable` | Our fault; retry, and contact support with the `request_id` if it persists |
+
+Codes specific to one resource (carrier connections, phone numbers) are listed
+on that resource's page. New codes are added over time; treat unknown ones by
+their HTTP status.
 
 <Note>
   You can tell the shapes apart by their top level: gateway errors have an
@@ -184,12 +220,27 @@ curl -X POST "https://api.omnia-voice.com/api/v2/calls/outbound" \
   -H "X-API-Key: $OMNIA_API_KEY" \
   -H "Idempotency-Key: reminder-cus_981-2026-11-26" \
   -H "Content-Type: application/json" \
-  -d '{ "agent_id": "front-desk", "from_number_id": "NUMBER_ID", "to": "+358409876543" }'
+  -d '{ "agent_id": "front-desk", "from_number_id": "NUMBER_ID", "to": "+15555550123" }'
 ```
 
-Keys are remembered per workspace: a repeated request with a key that already
-created a call does not create a second one. The body field `idempotency_key`
-does the same job, for clients that cannot set headers.
+Keys are remembered per workspace, with no expiry: a repeated request with a
+key that already created a call does not create a second one. The body field
+`idempotency_key` does the same job, for clients that cannot set headers.
+
+How a repeat is answered:
+
+- **The same key again** answers `201` with the call the key created. The body
+  is not compared: a repeat with different contents still returns the
+  original call, so a new call needs a new key. (For a web call that is still
+  running, the reply carries a fresh `participant_token`.)
+- **A key whose call could not be started** (a `503` when no agent was
+  available) is released, so retrying with the same key does create a call.
+- **A key used for a web call, sent with an outbound call** (or the other way
+  round) answers `409 idempotency_key_reused`.
+- **A header and a body key that differ** answer `422 idempotency_key_mismatch`.
+
+Only web and outbound call creation take idempotency keys. Campaign creation
+does not; see [Campaigns](/voice-api/campaigns).
 
 Keep keys to **128 characters** or fewer (the limit on `idempotency_key`).
 Derive them from what makes the call unique on your side, a reminder id or a
@@ -201,7 +252,12 @@ changes on retry protects nothing.
 Send an `X-Request-Id` header with your own identifier and it is passed on to
 the engine with the request, so a support ticket that quotes it can be traced
 end to end. Values longer than 200 characters are cut to 200. Use one id per
-request, for example the id your own logging already assigns.
+request, for example the id your own logging already assigns. Engine errors
+repeat it as `request_id` in the body; it is not echoed as a response header.
+
+Responses carry only the rate-limit and CORS headers listed on this page:
+there is no `Retry-After`, even on `429` and `503`. Back off on your side
+(below).
 
 ## Pagination
 

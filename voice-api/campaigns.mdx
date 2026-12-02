@@ -25,13 +25,13 @@ curl -X POST "https://api.omnia-voice.com/api/v2/campaigns" \
     "from_number_id": "NUMBER_ID",
     "customers": [
       {
-        "number": "+358401234567",
+        "number": "+15555550100",
         "name": "Ada Lovelace",
         "external_id": "crm-42",
         "variables": { "appointment_time": "Tuesday at 10:00" }
       },
       {
-        "number": "+358407654321",
+        "number": "+15555550142",
         "name": "Grace Hopper",
         "external_id": "crm-43",
         "variables": { "appointment_time": "Wednesday at 14:30" },
@@ -70,15 +70,21 @@ The response is `201` with the [campaign](#the-campaign-resource). Without a
 <ParamField body="agent_id" type="string">
   The stored agent that makes the calls, optionally pinned with
   `agent_version`. Or send a whole [agent definition](/voice-api/agents) as
-  `agent`.
+  `agent`. Without either, the from-number's own agent makes the calls
+  (`422 agent_required` if it has none). Without `agent_version`, each call
+  uses the agent's latest version **at the time it is dialled**, so an agent
+  edited mid-campaign changes the remaining calls. Pin a version to keep a
+  campaign consistent.
 </ParamField>
 
 <ParamField body="customers" type="array" required>
   1–1000 people to call, each number once. Each entry:
 
-  - `number` (required): E.164, `^\+[1-9]\d{6,14}$`
+  - `number` (required): E.164, `^\+[1-9]\d{6,14}$`. The same number twice in
+    one list is refused (`422`).
   - `name`, `email`, `external_id`, `extension`: who they are, stored on their
-    call as `customer`
+    call as `customer`. An `extension` is dialled as keypad tones once the call
+    connects.
   - `variables`: values for this person's call (`{{appointment_time}}` above)
   - `metadata`: merged over the campaign's `metadata` for this person's call
 </ParamField>
@@ -118,7 +124,30 @@ your webhook handler knows who was called without a lookup.
 <Warning>
   A campaign cannot be edited once it is created: there is no way to change its
   settings or add customers. To change course, `cancel` it and create a new one.
+  Campaigns are never deleted; cancelled and completed ones stay in the list.
 </Warning>
+
+<Warning>
+  `POST /api/v2/campaigns` takes no idempotency key. If the request times out,
+  list your campaigns (`GET /api/v2/campaigns?q=<name>`) before sending it
+  again, or a retry calls everyone twice.
+</Warning>
+
+**Checked per call, not up front.** The campaign is accepted as long as the
+request is well formed. The from-number's outbound setting, each customer's
+[required variables](/voice-api/agents#missing-values) and the agent's
+definition are checked as each call is placed, so a mistake fails customers
+one by one (`start_failed`, `missing_variable`) rather than the whole
+request. Place one test call with the same agent and number before you start
+a large list.
+
+**What campaign calls use.** Every call rings for 30 seconds, has the agent's
+time limit (or the default 30 minutes), and renders date and time variables in
+UTC. Campaigns do not take the per-call `ringing_timeout_s`, `max_duration_s`,
+`timezone`, `sip_headers`, `display_name` or `dtmf` of
+[outbound calls](/voice-api/calls#outbound-calls); set `limits` in the agent
+definition or in `overrides` instead. `overrides` can be up to 64 KB, and
+`metadata` up to 50 keys and 16 KB.
 
 ## Calling window
 
@@ -132,17 +161,20 @@ and the campaign completes. Calls already in progress finish normally.
   of calling within business hours, create one campaign per day.
 </Warning>
 
-Times are RFC 3339. Give them with an offset (`+02:00`) or in UTC (`Z`) so the
-window is the one you meant.
+Times are RFC 3339 with an offset (`+02:00`) or in UTC (`Z`); a time without
+one is refused. `latest_at` must be after `earliest_at`. A window that has
+already closed is accepted and the campaign completes at once without calling
+anyone, so check the dates of a campaign you create programmatically.
 
 ## Retries
 
 <ParamField body="retry.no_answer" type="integer" default="0">
-  Extra attempts for a customer who did not answer, 0–5.
+  0–5. A customer whose call was not answered is dialled again if they have
+  been dialled no more than this many times so far.
 </ParamField>
 
 <ParamField body="retry.busy" type="integer" default="0">
-  Extra attempts for a busy line, 0–5.
+  0–5. The same, for a busy line.
 </ParamField>
 
 <ParamField body="retry.delay_s" type="integer" default="300">
@@ -150,8 +182,16 @@ window is the one you meant.
   seconds later rarely works; minutes, or hours, do.
 </ParamField>
 
-Only `no_answer` and `busy` outcomes are retried. A customer who declined, or
-whose call failed, is not called again. By default there are no retries at all.
+The two limits count **all** of a customer's attempts, not each outcome
+separately. With `{"no_answer": 2, "busy": 2}`, a customer is dialled at most 3
+times in total, whatever mix of no-answers and busy lines they give: the
+largest of the two values plus one.
+
+Only `no_answer` and `busy` outcomes are retried. A customer who declined,
+whose call went to voicemail, or whose call failed is not called again. By
+default there are no retries at all. A call that could not be placed for a
+temporary reason (the platform briefly unable to start an agent, or the
+workspace out of credit) is put back in the queue as well, up to 3 attempts.
 
 ## Statuses
 
@@ -185,9 +225,15 @@ curl -X POST "https://api.omnia-voice.com/api/v2/campaigns/CAMPAIGN_ID/cancel" \
 Each returns `200` with the campaign.
 
 - **Pause** stops placing new calls. Calls in progress finish normally.
-- **Resume** carries on where it stopped. It needs credit.
+- **Resume** carries on where it stopped. It needs credit. Resuming before
+  `earliest_at` puts the campaign back to `scheduled`.
 - **Cancel** cancels every customer not yet dialled. Calls in progress finish
-  normally. It cannot be undone.
+  normally. It cannot be undone, and `campaign.completed` fires with status
+  `cancelled`.
+
+Pausing or resuming a finished campaign answers `409 campaign_finished`;
+cancelling one changes nothing and answers `200`. A paused campaign whose
+window closes stays `paused` until you resume or cancel it; then it completes.
 
 ## The campaign resource
 
@@ -229,10 +275,11 @@ curl "https://api.omnia-voice.com/api/v2/campaigns/CAMPAIGN_ID/contacts?status=f
 | `failed` | Not reached with no retries left, or the call could not be placed |
 | `cancelled` | Not dialled: the campaign was cancelled or the window closed |
 
+<ResponseField name="id" type="string">The contact's id.</ResponseField>
 <ResponseField name="customer" type="object">Who, as you sent it.</ResponseField>
 <ResponseField name="variables" type="object">Their call's variables.</ResponseField>
 <ResponseField name="metadata" type="object">Their metadata.</ResponseField>
-<ResponseField name="position" type="integer">Their place in the list.</ResponseField>
+<ResponseField name="position" type="integer">Their place in the list, from 0.</ResponseField>
 <ResponseField name="attempts" type="integer">Calls placed so far.</ResponseField>
 <ResponseField name="next_attempt_at" type="string">When they are dialled next.</ResponseField>
 <ResponseField name="call_id" type="string">Their latest call.</ResponseField>
@@ -244,9 +291,11 @@ curl "https://api.omnia-voice.com/api/v2/campaigns/CAMPAIGN_ID/contacts?status=f
 Filter with `status`; page with `limit` (1–1000, default 100) and `cursor`.
 
 <Tip>
-  `completed` means the call happened, not that it went well. To know whether
-  the customer confirmed, read the call's `analysis` or the
-  [report](/voice-api/calls#the-report).
+  `completed` means the call happened, not that it went well: a call that
+  reached voicemail, was hung up on, went silent, hit its time limit or was
+  transferred is `completed` too, and is not retried. Read the contact's
+  `end_reason_code` for how it ended, and the call's `analysis` or
+  [report](/voice-api/calls#the-report) for whether the customer confirmed.
 </Tip>
 
 ## Calls
@@ -267,7 +316,12 @@ Instead of polling, subscribe a [webhook endpoint](/voice-api/webhooks) to:
 - `campaign.started`: dialling began.
 - `campaign.completed`: every customer is done, the campaign was cancelled, or
   the window closed.
-- `campaign.call.failed`: one customer will not be retried.
+- `campaign.call.failed`: one customer will not be retried. It also fires for
+  customers cancelled because the window closed.
+
+These deliveries carry the campaign's `labels` and `metadata`. There is no
+webhook for pause and resume, including the automatic pause when credit runs
+out: watch `status` and `last_error` if you need to know.
 
 <Warning>
   Automated outbound calling is regulated and the rules differ sharply by
