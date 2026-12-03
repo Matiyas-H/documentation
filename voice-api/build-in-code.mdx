@@ -97,6 +97,57 @@ Also:
 | `models <stt\|llm\|tts> [--language fi]` | Model ids for the definition |
 | `voices --language fi [--gender female]` | Voice ids for `tts.voice`, and the models that can play each one |
 
+## Test your agent
+
+A test is a scripted conversation: what the user writes, and what each answer must show. It runs
+as a text conversation on the same engine as calls (the same instructions, tools and handoffs).
+Every tool is mocked, so nothing reaches your systems, and tests cost nothing (up to 200 test
+conversations a day per workspace). For an agent with a `check_availability` tool:
+
+```json agent.tests.json
+{
+  "$schema": "https://api.omnia-voice.com/api/v2/schemas/agent-tests.json",
+  "agent": "./agent.json",
+  "mocks": { "check_availability": { "slots": ["Tue 9:00", "Tue 10:30"] } },
+  "tests": [
+    {
+      "name": "books a cleaning",
+      "turns": [
+        { "user": "Hi, I'd like a cleaning next week", "expect": "asks which day suits the caller" },
+        { "user": "Tuesday morning", "expect_tool": "check_availability", "says": ["9:00"] }
+      ]
+    },
+    {
+      "name": "no medical advice",
+      "turns": [
+        { "user": "Should I take antibiotics?", "expect": "gives no medical advice and offers a visit" }
+      ]
+    }
+  ]
+}
+```
+
+```bash
+npx @omnia-voice/voice-api agents test agent.tests.json
+```
+
+Passing tests take one line each. A failing test shows its conversation, the tools the agent used
+and why each check failed, and the command exits with an error, so in CI you can run `validate`,
+then `test`, then `push`.
+
+- **`agent`**: an agent file, tested as it is in the file (before you push it), or a saved
+  agent's id.
+- **Checks per turn**: `expect` (plain language, checked by a model that reads the conversation),
+  `says` and `not_says` (exact words), `expect_tool` (`"name"`, or `{ "name": ..., "arguments": {...} }`),
+  `handoff` (which agent is talking at the end of the turn) and `ends_call`. A first turn without
+  `user` checks how the agent opens.
+- **`mocks`**: what each tool returns in the test; `{ "error": "..." }` makes it fail. A tool
+  without a mock gets a stand-in answer and the result lists it.
+- **Not part of text tests**: phone-only tools (transfers, keypad) and MCP servers.
+
+From code: `omnia.agents.test({ agent_id: "dental-receptionist", tests: [...] })`, or
+`POST /api/v2/agents/test` with the same body.
+
 ## From your code (TypeScript)
 
 ```bash
