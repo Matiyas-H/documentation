@@ -148,6 +148,55 @@ then `test`, then `push`.
 From code: `omnia.agents.test({ agent_id: "dental-receptionist", tests: [...] })`, or
 `POST /api/v2/agents/test` with the same body.
 
+### Simulated callers
+
+Instead of writing every turn, describe the caller and what success looks like. An AI plays the
+caller until its goal is reached, the agent ends the conversation, or `max_turns` (default 8, at
+most 20), and the judge checks `success` on the whole conversation. Every run is a new
+conversation, which is closer to how real people talk:
+
+```json
+{
+  "name": "changes their mind",
+  "simulate": {
+    "caller": "Wants a cleaning on Tuesday, then asks for Wednesday instead. Gives their name only when asked.",
+    "success": "books Wednesday, not Tuesday, and confirms the day back",
+    "max_turns": 10
+  }
+}
+```
+
+Use scripted turns for what must happen at a given moment (a tool with the right values, a
+refusal), and simulated callers for the many ways people actually call. In the dashboard, each
+test in the **Tests** tab can be either.
+
+### Repeat runs
+
+Answers vary from run to run. `--repeat 3` (or `"repeat": 3` in the file) runs every test three
+times; a test passes only when every run passed, and the result says how many did. A test that
+passes "2 of 3 runs" shows instructions that are not firm enough there. One request holds at most
+30 test conversations; the CLI sends bigger files in batches.
+
+### Tests from real calls
+
+```bash
+npx @omnia-voice/voice-api agents tests-from-calls dental-receptionist --since 7d --failed
+```
+
+This writes a test per recent call, with the caller's own words as the turns, and a `.md` file of
+what happened on each call. `--failed` keeps only calls the post-call analysis marked as failed.
+Add what the agent should have done to the turns that matter, then run them. The files hold what
+real callers said: review them before sharing or committing.
+
+### With a coding agent
+
+Coding agents can write and run the tests for you. With the skill installed
+(`npx @omnia-voice/voice-api skill install`) or the Omnia Voice MCP server connected, ask for
+example: *"Write tests for my receptionist (booking, rescheduling, a full calendar, medical
+questions), run them three times each, and fix the agent until they pass."* It reads the agent,
+writes scripted and simulated tests with mocks for each tool (working and failing), runs them,
+and changes the instructions until they pass.
+
 ## From your code (TypeScript)
 
 ```bash
