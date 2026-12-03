@@ -1,0 +1,155 @@
+---
+title: "Build agents in code"
+description: "Keep agents as files next to your code, check them in, and push them from the command line, your own code, or an AI assistant."
+---
+
+Everything the dashboard's agent builder saves is one JSON document, the
+[agent definition](/voice-api/agents). You can keep it in a file instead: review
+changes like any other code, and push the file to your workspace when it's ready.
+
+All of this uses your **secret** API key (Dashboard → **Agent API Keys** →
+**Create New Key** → **Secret key**). Use it on your server or your own machine,
+never in a web page. To put an agent on a website, use the agent's **Website
+widget** tab, which gives a public key made for that.
+
+```bash
+export OMNIA_API_KEY="your-secret-key"
+```
+
+## The agent file
+
+```json agent.json
+{
+  "$schema": "https://api.omnia-voice.com/api/v2/schemas/agent-file.json",
+  "id": "dental-receptionist",
+  "name": "Dental receptionist",
+  "definition": {
+    "models": {
+      "stt": { "provider": "omnia", "model": "deepgram/nova-3", "language": "en" },
+      "llm": { "provider": "omnia", "model": "google/gemma-4-31b-it", "temperature": 0.4 },
+      "tts": { "provider": "omnia", "model": "cartesia/sonic-3", "language": "en" }
+    },
+    "entry_agent": "main",
+    "agents": [
+      {
+        "id": "main",
+        "name": "Front desk",
+        "instructions": "You answer the phone for Northside Dental. Keep answers short and ask one question at a time.",
+        "greeting": { "mode": "say", "text": "Northside Dental, how can I help?" },
+        "tools": ["end_call"]
+      }
+    ],
+    "tools": [{ "type": "end_call" }]
+  }
+}
+```
+
+- **`$schema`** gives your editor autocompletion and checks as you type. The
+  definition's own schema is at
+  `https://api.omnia-voice.com/api/v2/schemas/agent-definition.json`.
+- **`id`** is yours to choose (letters, digits and `_ . : -`). The same file
+  always updates the same agent. Leave it out and the first push sets it.
+- The quickest start is an agent you built in the dashboard: pull it (below).
+
+## The command line
+
+<Steps>
+
+<Step title="Save an agent as a file">
+
+```bash
+npx @omnia-voice/voice-api agents pull dental-receptionist agent.json
+```
+
+</Step>
+
+<Step title="Check it">
+
+```bash
+npx @omnia-voice/voice-api agents validate agent.json
+```
+
+Errors name the field they're about (`agents.0.tools`); warnings are worth
+reading too. Nothing is saved.
+
+</Step>
+
+<Step title="Push it">
+
+```bash
+npx @omnia-voice/voice-api agents push agent.json
+```
+
+This creates the agent, or saves a new version of it. It validates first and
+saves nothing if there are errors; `--dry-run` only says what it would do. It
+prints the agent's dashboard link, where **Test call** lets you talk to it.
+
+</Step>
+
+</Steps>
+
+Also:
+
+| Command | What it does |
+| --- | --- |
+| `agents list` | Your agents |
+| `agents delete <agent-id> --yes` | Deletes an agent |
+| `models <stt\|llm\|tts> [--language fi]` | Model ids for the definition |
+| `voices --language fi [--gender female]` | Voice ids for `tts.voice`, and the models that can play each one |
+
+## From your code (TypeScript)
+
+```bash
+npm install @omnia-voice/voice-api
+```
+
+```ts
+import { OmniaVoice } from "@omnia-voice/voice-api/server";
+import agentFile from "./agent.json";
+
+const omnia = new OmniaVoice(); // OMNIA_API_KEY from the environment
+
+const { valid, errors } = await omnia.agents.validate({ definition: agentFile.definition });
+if (!valid) throw new Error(errors.map((e) => e.msg).join("; "));
+
+// Updates the agent with this id, or creates it with this id
+const agent = await omnia.agents.upsert(agentFile.id, {
+  name: agentFile.name,
+  definition: agentFile.definition,
+});
+```
+
+The client has a method for every part of the Voice API: `agents`, `calls`,
+`tools`, `campaigns`, `phoneNumbers`, `carrierConnections`, `webhooks`,
+`secrets`, `audioAssets`, `voices` and `catalog`. Its types come from the
+[API reference](/voice-api/overview). A refusal throws `OmniaApiError` with the
+status, the error `code` from [Errors](/voice-api/errors) and the message.
+
+## With an AI assistant
+
+<CardGroup cols={2}>
+
+<Card title="Claude Code skill" icon="wand-magic-sparkles">
+Teaches the workflow and the rules for agent definitions that work: real model
+and voice ids, validate before pushing, variables with defaults.
+
+```bash
+npx @omnia-voice/voice-api skill install
+```
+
+Add `--global` for every project; `skill print` shows it for other assistants.
+</Card>
+
+<Card title="MCP server" icon="plug">
+For Claude Desktop, Claude Code, Cursor and other MCP clients: tools to find
+models and voices, validate, create and update agents, and read calls.
+
+```bash
+claude mcp add omnia-voice --env OMNIA_VOICE_API_KEY=your-secret-key -- npx -y @omnia-voice/mcp
+```
+</Card>
+
+</CardGroup>
+
+Then ask, for example: *"Build an Omnia Voice agent that books dental
+appointments in Finnish, check it, and push it."*
