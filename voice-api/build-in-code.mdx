@@ -97,6 +97,106 @@ Also:
 | `models <stt\|llm\|tts> [--language fi]` | Model ids for the definition |
 | `voices --language fi [--gender female]` | Voice ids for `tts.voice`, and the models that can play each one |
 
+## Test your agent
+
+A test is a scripted conversation: what the user writes, and what each answer must show. It runs
+as a text conversation on the same engine as calls (the same instructions, tools and handoffs).
+Every tool is mocked, so nothing reaches your systems, and tests cost nothing (up to 200 test
+conversations a day per workspace). For an agent with a `check_availability` tool:
+
+```json agent.tests.json
+{
+  "$schema": "https://api.omnia-voice.com/api/v2/schemas/agent-tests.json",
+  "agent": "./agent.json",
+  "mocks": { "check_availability": { "slots": ["Tue 9:00", "Tue 10:30"] } },
+  "tests": [
+    {
+      "name": "books a cleaning",
+      "turns": [
+        { "user": "Hi, I'd like a cleaning next week", "expect": "asks which day suits the caller" },
+        { "user": "Tuesday morning", "expect_tool": "check_availability", "says": ["9:00"] }
+      ]
+    },
+    {
+      "name": "no medical advice",
+      "turns": [
+        { "user": "Should I take antibiotics?", "expect": "gives no medical advice and offers a visit" }
+      ]
+    }
+  ]
+}
+```
+
+```bash
+npx @omnia-voice/voice-api agents test agent.tests.json
+```
+
+Passing tests take one line each. A failing test shows its conversation, the tools the agent used
+and why each check failed, and the command exits with an error, so in CI you can run `validate`,
+then `test`, then `push`.
+
+- **`agent`**: an agent file, tested as it is in the file (before you push it), or a saved
+  agent's id.
+- **Checks per turn**: `expect` (plain language, checked by a model that reads the conversation),
+  `says` and `not_says` (exact words), `expect_tool` (`"name"`, or `{ "name": ..., "arguments": {...} }`),
+  `handoff` (which agent is talking at the end of the turn) and `ends_call`. A first turn without
+  `user` checks how the agent opens.
+- **`mocks`**: what each tool returns in the test; `{ "error": "..." }` makes it fail. A tool
+  without a mock gets a stand-in answer and the result lists it.
+- **Not part of text tests**: phone-only tools (transfers, keypad) and MCP servers.
+
+From code: `omnia.agents.test({ agent_id: "dental-receptionist", tests: [...] })`, or
+`POST /api/v2/agents/test` with the same body.
+
+### Simulated callers
+
+Instead of writing every turn, describe the caller and what success looks like. An AI plays the
+caller until its goal is reached, the agent ends the conversation, or `max_turns` (default 8, at
+most 20), and the judge checks `success` on the whole conversation. Every run is a new
+conversation, which is closer to how real people talk:
+
+```json
+{
+  "name": "changes their mind",
+  "simulate": {
+    "caller": "Wants a cleaning on Tuesday, then asks for Wednesday instead. Gives their name only when asked.",
+    "success": "books Wednesday, not Tuesday, and confirms the day back",
+    "max_turns": 10
+  }
+}
+```
+
+Use scripted turns for what must happen at a given moment (a tool with the right values, a
+refusal), and simulated callers for the many ways people actually call. In the dashboard, each
+test in the **Tests** tab can be either.
+
+### Repeat runs
+
+Answers vary from run to run. `--repeat 3` (or `"repeat": 3` in the file) runs every test three
+times; a test passes only when every run passed, and the result says how many did. A test that
+passes "2 of 3 runs" shows instructions that are not firm enough there. One request holds at most
+30 test conversations; the CLI sends bigger files in batches.
+
+### Tests from real calls
+
+```bash
+npx @omnia-voice/voice-api agents tests-from-calls dental-receptionist --since 7d --failed
+```
+
+This writes a test per recent call, with the caller's own words as the turns, and a `.md` file of
+what happened on each call. `--failed` keeps only calls the post-call analysis marked as failed.
+Add what the agent should have done to the turns that matter, then run them. The files hold what
+real callers said: review them before sharing or committing.
+
+### With a coding agent
+
+Coding agents can write and run the tests for you. With the skill installed
+(`npx @omnia-voice/voice-api skill install`) or the Omnia Voice MCP server connected, ask for
+example: *"Write tests for my receptionist (booking, rescheduling, a full calendar, medical
+questions), run them three times each, and fix the agent until they pass."* It reads the agent,
+writes scripted and simulated tests with mocks for each tool (working and failing), runs them,
+and changes the instructions until they pass.
+
 ## From your code (TypeScript)
 
 ```bash
