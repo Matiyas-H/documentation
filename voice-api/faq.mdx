@@ -90,9 +90,9 @@ The endpointing wait. See [Tuning by symptom](/voice-api/agents#tuning-by-sympto
 
 <Accordion title="Can callers interrupt the agent?">
 Yes, by default. The agent stops, listens and answers; noise that turns out
-not to be speech makes it pick up where it stopped. With
-`interruptions.mode: "adaptive"`, acknowledgements such as "mm-hmm" do not
-interrupt at all. See [Interruptions](/voice-api/agents#interruptions).
+not to be speech makes it pick up where it stopped. To keep short
+acknowledgements such as "mm-hmm" from stopping it, set
+`interruptions.min_words` to 2. See [Interruptions](/voice-api/agents#interruptions).
 </Accordion>
 
 <Accordion title="What happens when the caller goes quiet?">

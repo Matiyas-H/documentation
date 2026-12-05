@@ -614,14 +614,13 @@ where it stopped.
 | Field | Default | |
 | --- | --- | --- |
 | `enabled` | `true` | Whether the caller can talk over the agent at all. `false` makes every reply play to the end. |
-| `mode` | `vad` | `vad`: any speech of at least `min_duration_ms` interrupts. `adaptive`: a model tells a real interruption ("no, wait, that's wrong") from a backchannel ("mm-hmm", "right", "okay"), so the agent does not stop for every acknowledgement. `adaptive` needs voice activity detection on. |
+| `mode` | `vad` | Interruptions are recognised from speech: any speech of at least `min_duration_ms` interrupts. `adaptive` (telling "mm-hmm" from a real interruption) is not available; it is accepted in older definitions, behaves like `vad`, and validation warns about it. |
 | `min_duration_ms` | `500` | Speech shorter than this (0–5000) does not interrupt. |
-| `min_words` | `0` | Words that must be recognised before the agent stops (0–20). `2` or `3` stops single-word acknowledgements without the `adaptive` model. |
+| `min_words` | `0` | Words that must be recognised before the agent stops (0–20). `2` or `3` stops the agent from halting for single-word acknowledgements ("mm-hmm", "right", "okay"). |
 | `resume_false_interruptions` | `true` | After a false alarm, carry on where the agent stopped. |
 | `false_interruption_timeout_ms` | `2000` | How long to wait for words before calling it a false alarm (100–10000; `null` never does). |
 | `discard_audio_if_uninterruptible` | `true` | While the agent says something that cannot be interrupted (a greeting with `allow_interruptions: false`, a transfer announcement), drop what the caller says instead of answering it afterwards. |
-| `backchannel_boundary_ms` | `[1000, 1000]` | `adaptive` only. In the first value's milliseconds of each agent reply, any speech interrupts, so a quick "no" right away always works; speech in the last value's milliseconds is kept as a real turn. |
-| `aec_warmup_ms` | `3000` | During the agent's first reply, ignore interruptions for this long (0–10000), so the agent's own voice echoing back from a speakerphone cannot cut it off. |
+| `aec_warmup_ms` | `3000` (off on outbound phone calls) | During the agent's first reply, ignore interruptions for this long (0–10000), so the agent's own voice echoing back from a speakerphone cannot cut it off. |
 
 An agent's own `conversation` can override `interruptions_enabled` and
 `interruption_mode`; the rest apply to the whole call.
@@ -704,7 +703,7 @@ characters).
 | --- | --- |
 | The agent cuts callers off mid-sentence | Raise `endpointing.min_delay_ms` (to 500–800); keep `turn_detection: "model"`; for an agent collecting numbers or addresses, give that agent its own longer `endpointing` |
 | The agent is slow to answer | Check `turn_detection` is `model` and `preemptive_generation.enabled` is `true`; lower `endpointing.min_delay_ms`; try `mode: "dynamic"`; choose a faster language model or voice |
-| The agent stops talking when the caller says "mm-hmm" | `interruptions.mode: "adaptive"`, or `min_words: 2` |
+| The agent stops talking when the caller says "mm-hmm" | `interruptions.min_words: 2`; or raise `interruptions.min_duration_ms` |
 | The agent stops for background noise, coughs or a TV | Keep `noise_cancellation` on (`auto`); raise `vad.activation_threshold` to 0.6–0.7; raise `interruptions.min_duration_ms` |
 | The agent cannot be interrupted at the start of the call | The greeting is not interruptible by default (`greeting.allow_interruptions`); `aec_warmup_ms` also protects the first reply |
 | The agent answers a noise or a word from someone in the background | `noise_cancellation: "standard"` (web) or `"telephony"` (phone) removes other voices |
@@ -721,7 +720,7 @@ interruption logic and the silence timers all start from "speech began" and
 
 | Field | Default | |
 | --- | --- | --- |
-| `enabled` | `true` | Turning it off requires `turn_detection: "stt"` and an interruption `mode` other than `adaptive`. |
+| `enabled` | `true` | Turning it off requires `turn_detection: "stt"`. |
 | `activation_threshold` | `0.5` | Probability (between 0 and 1) above which audio counts as speech. Raise it (0.6–0.7) on noisy lines so a car or a shop floor is not taken for the caller talking. |
 | `deactivation_threshold` | 0.15 below `activation_threshold` | Probability below which speech counts as stopped. Must be lower than `activation_threshold`. |
 | `min_speech_duration_ms` | `50` | Speech must last this long (10–2000) to count, which filters out clicks and pops. |
@@ -1229,6 +1228,7 @@ Warnings (`warnings[].code`) never block saving; errors (`errors[].type`) do.
 | `voice_not_supported`, `voice_not_in_catalog`, `voice_not_for_model`, `voice_overrides_model`, `voice_deprecated` | The voice is unknown to the model, meant for another model, or being retired |
 | `unknown_option`, `option_not_in_enum`, `option_type_mismatch`, `option_out_of_range` | An `options` entry the model does not list, or a value it does not accept |
 | `noise_cancellation_standard_on_phone` | `standard` noise cancellation on phone calls; `telephony` suits them better |
+| `interruption_mode_unavailable` | `adaptive` interruptions: not available, they behave like `vad` |
 | `tool_unused` | A tool no agent lists |
 | `tool_unavailable_on_channels` | A tool that would never be offered on the channels the agent is used on |
 | `inline_secret` | A credential written into the definition instead of a `{{secrets.NAME}}` reference |
