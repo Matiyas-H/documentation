@@ -53,6 +53,10 @@ balance) fail the same way as API v1:
 | Status | `code` | What it means |
 | --- | --- | --- |
 | `400` | `INVALID_JSON` | The body is not valid JSON |
+| `400` | `INVALID_REQUEST` | [Realtime agents](/voice-api/realtime-agents#errors): a field is missing, wrong, or unknown; `error.errors[].loc` names it |
+| `400` | `REALTIME_MODEL_UNAVAILABLE` | A realtime model that cannot be used, wherever it was set. [Realtime agents](/voice-api/realtime-agents#models-and-voices) lists the ones that can |
+| `400` | `VOICE_NOT_AVAILABLE` | A realtime model has no such voice |
+| `400` | `AGENT_KIND_CHANGE` | An update or `overrides` would turn a Voice API agent into a realtime one, or back. [Why](/voice-api/realtime-agents#an-agent-stays-a-realtime-agent) |
 | `401` | `UNAUTHORIZED` | No `X-API-Key`, or the key is unknown or expired |
 | `402` | `INSUFFICIENT_BALANCE` | Not enough credit to start a call or campaign. [Below](#credit) |
 | `403` | `FORBIDDEN` | The key is disabled, or belongs to a data-region workspace |
@@ -71,14 +75,16 @@ balance) fail the same way as API v1:
   resource is missing. A typo such as `/api/v2/agent/ID` gets one. An agent id
   that does not exist on a correct path gets the engine's own 404, in the
   [other shape](#engine-errors). Read the body before concluding a resource is
-  gone.
+  gone. The one exception is `/api/v2/realtime-agents/{id}`: an id that is not a
+  realtime agent gets `404 NOT_FOUND` with the message "No Realtime API agent
+  with this id".
 </Warning>
 
 Each resource takes only these methods; anything else is `405`:
 
 | Resource | Methods |
 | --- | --- |
-| `agents`, `tools`, `calls`, `phone-numbers`, `webhook-endpoints` | `GET`, `POST`, `PATCH`, `DELETE` |
+| `agents`, `realtime-agents`, `tools`, `calls`, `phone-numbers`, `webhook-endpoints` | `GET`, `POST`, `PATCH`, `DELETE` |
 | `carrier-connections` | `GET`, `POST`, `DELETE` |
 | `campaigns` | `GET`, `POST` |
 | `secrets` | `GET`, `PUT`, `DELETE` |

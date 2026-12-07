@@ -23,6 +23,15 @@ An agent's engine is fixed when you create it. In the dashboard, **Create agent*
 asks which one; through the API, `/api/v1/agents` creates Realtime agents and
 `/api/v2/agents` creates Voice API agents.
 
+### Realtime agents on API v2
+
+API v2 also runs [**realtime agents**](/voice-api/realtime-agents): one
+speech-to-speech model hears the caller and answers in its own voice, on the
+same engine, numbers, calls and webhooks as Voice API agents. They have a short
+API of their own, `/api/v2/realtime-agents`, with name, instructions, opening,
+model, voice and variables. Like every agent, one stays the kind it was created
+as.
+
 ## How a call works
 
 1. **The call starts.** You create a web or outbound call, or someone calls one
@@ -72,6 +81,9 @@ calls, numbers and webhooks are resources of their own.
   <Card title="Agents" icon="robot" href="/voice-api/agents">
     The agent definition, section by section.
   </Card>
+  <Card title="Realtime agents" icon="wave-square" href="/voice-api/realtime-agents">
+    One speech-to-speech model, in a short API.
+  </Card>
   <Card title="Tools" icon="wrench" href="/voice-api/tools">
     Call your APIs, transfer, end the call, press keys.
   </Card>
@@ -100,7 +112,8 @@ calls, numbers and webhooks are resources of their own.
 
 The complete reference, with every field and an interactive playground, is in the
 **API Reference** tab under **Voice API (v2)**. It is generated from the engine's
-own specification, so it always matches what the API accepts.
+own specification, so it always matches what the API accepts; the realtime agents
+endpoints are under **Realtime agents** there.
 
 ## Billing
 
