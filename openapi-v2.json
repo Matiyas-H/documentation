@@ -3,7 +3,7 @@
   "info": {
     "title": "Omnia Voice API v2",
     "version": "2026-12-02",
-    "description": "Build and run voice agents (speech-to-text → language model → text-to-speech) over HTTP.\n\nSame host and the same API keys as the rest of the Omnia Voice API. The key must belong to a\nworkspace with API v2 enabled. Requests that start calls or campaigns need\ncredit (402 otherwise). Gateway errors look like `{\"error\": {\"message\", \"code\"}}`; errors\nfrom the engine itself are passed through as problem documents (`code`, `detail`, `errors`).\nModel and voice specs use the provider `omnia`."
+    "description": "Build and run voice agents (speech-to-text → language model → text-to-speech) over HTTP,\nand realtime agents (one speech-to-speech model) with /api/v2/realtime-agents.\n\nSame host and the same API keys as the rest of the Omnia Voice API. The key must belong to a\nworkspace with API v2 enabled. Requests that start calls or campaigns need\ncredit (402 otherwise). Gateway errors look like `{\"error\": {\"message\", \"code\"}}`; errors\nfrom the engine itself are passed through as problem documents (`code`, `detail`, `errors`).\nModel and voice specs use the provider `omnia`."
   },
   "servers": [
     {
@@ -5195,6 +5195,433 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/realtime-agents": {
+      "get": {
+        "tags": [
+          "Realtime agents"
+        ],
+        "summary": "List Realtime Agents",
+        "operationId": "list_realtime_agents",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Name contains (any case)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Realtime agents, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeAgentList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid (`INVALID_REQUEST`), or names a model (`REALTIME_MODEL_UNAVAILABLE`) or voice (`VOICE_NOT_AVAILABLE`) that cannot be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's workspace cannot use API v2",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Realtime agents"
+        ],
+        "summary": "Create Realtime Agent",
+        "operationId": "create_realtime_agent",
+        "description": "Create an agent on one speech-to-speech model: it hears the caller, decides when they have finished and answers in its own voice. Send an `Idempotency-Key` header to retry safely. Start calls with `POST /api/v2/calls/web` or `/api/v2/calls/outbound` and the agent's `id`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RealtimeAgentCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The agent (version 1)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeAgent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid (`INVALID_REQUEST`), or names a model (`REALTIME_MODEL_UNAVAILABLE`) or voice (`VOICE_NOT_AVAILABLE`) that cannot be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's workspace cannot use API v2",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The agent check failed (for example an undeclared `{{placeholder}}`): `code`, `detail`, `errors`"
+          }
+        }
+      }
+    },
+    "/api/v2/realtime-agents/models": {
+      "get": {
+        "tags": [
+          "Realtime agents"
+        ],
+        "summary": "List Realtime Models",
+        "operationId": "list_realtime_models",
+        "description": "The speech-to-speech models a realtime agent can use, with their voices.",
+        "responses": {
+          "200": {
+            "description": "Models and voices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeModelList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid (`INVALID_REQUEST`), or names a model (`REALTIME_MODEL_UNAVAILABLE`) or voice (`VOICE_NOT_AVAILABLE`) that cannot be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's workspace cannot use API v2",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/realtime-agents/{id}": {
+      "get": {
+        "tags": [
+          "Realtime agents"
+        ],
+        "summary": "Get Realtime Agent",
+        "operationId": "get_realtime_agent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The agent's id"
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "A specific version (default: the latest)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The agent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeAgent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid (`INVALID_REQUEST`), or names a model (`REALTIME_MODEL_UNAVAILABLE`) or voice (`VOICE_NOT_AVAILABLE`) that cannot be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's workspace cannot use API v2",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No realtime agent with this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Realtime agents"
+        ],
+        "summary": "Update Realtime Agent",
+        "operationId": "update_realtime_agent",
+        "description": "An agent stays a realtime agent: its model is always a realtime one.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The agent's id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RealtimeAgentUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The agent, latest version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeAgent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid (`INVALID_REQUEST`), or names a model (`REALTIME_MODEL_UNAVAILABLE`) or voice (`VOICE_NOT_AVAILABLE`) that cannot be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's workspace cannot use API v2",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No realtime agent with this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Realtime agents"
+        ],
+        "summary": "Delete Realtime Agent",
+        "operationId": "delete_realtime_agent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The agent's id"
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "Unassign the phone numbers that use the agent (otherwise such an agent is not deleted: 409)"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "400": {
+            "description": "The request is not valid (`INVALID_REQUEST`), or names a model (`REALTIME_MODEL_UNAVAILABLE`) or voice (`VOICE_NOT_AVAILABLE`) that cannot be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's workspace cannot use API v2",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No realtime agent with this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeError"
                 }
               }
             }
@@ -16372,6 +16799,473 @@
           "genders"
         ],
         "title": "LanguageGroup"
+      },
+      "RealtimeVariable": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A `{{name}}` placeholder used in the instructions or the opening, filled when a call starts.",
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500,
+            "description": "What it is (for people reading the agent)."
+          },
+          "default": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4000,
+            "description": "Used when the call does not pass a value."
+          },
+          "required": {
+            "type": "boolean",
+            "default": false,
+            "description": "Web and outbound calls without a value (and without a default) are rejected."
+          },
+          "schema": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "What a value must look like: a JSON Schema for one value (`type`, `enum`, `pattern`, `format`, `minimum`...)."
+          }
+        }
+      },
+      "RealtimeAgentCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "instructions"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "description": "Optional id. Generated (`agt_...`) when omitted."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
+          },
+          "instructions": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Who the agent is, what it helps with, what it must never do. `{{variables}}` are filled in when the call starts."
+          },
+          "opening": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4000,
+            "description": "How the agent opens the call: an instruction the model follows (a realtime model speaks in its own words), not text read out. Leave it out to let the agent greet from its instructions."
+          },
+          "first_speaker": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "caller"
+            ],
+            "default": "agent",
+            "description": "`caller`: the agent waits for the caller to speak first (`opening` is not used)."
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "google/gemini-3.8-live",
+              "google/gemini-3.8-live-extended-thinking",
+              "google/gemini-4-live",
+              "openai/gpt-live-1",
+              "openai/gpt-live-1.1",
+              "openai/gpt-realtime-2.1-mini"
+            ],
+            "default": "google/gemini-3.8-live",
+            "description": "See `GET /api/v2/realtime-agents/models`."
+          },
+          "voice": {
+            "type": "string",
+            "description": "One of the model's voices (any case). Defaults to the model's default voice (Puck for google/gemini-3.8-live)."
+          },
+          "variables": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RealtimeVariable"
+            },
+            "maxProperties": 100,
+            "description": "Declared variables, by name (letters, digits and `_`). When any are declared, every `{{placeholder}}` must be declared or built in (`caller_number`, `date`, `time`...)."
+          },
+          "max_duration_s": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 14400,
+            "default": 1800,
+            "description": "Calls end on their own after this long; the agent is warned a minute before."
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "maxProperties": 19,
+            "description": "Free-form labels for your own bookkeeping."
+          }
+        }
+      },
+      "RealtimeAgentUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "description": "Only the fields given change. A change to anything but `description` and `metadata` makes a new version. Changing `model` keeps the voice when the new model has it, else uses its default. `variables` and `metadata` replace the whole object. `opening: null` removes the opening.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
+          },
+          "instructions": {
+            "type": "string",
+            "minLength": 1
+          },
+          "opening": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4000
+          },
+          "first_speaker": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "caller"
+            ]
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "google/gemini-3.8-live",
+              "google/gemini-3.8-live-extended-thinking",
+              "google/gemini-4-live",
+              "openai/gpt-live-1",
+              "openai/gpt-live-1.1",
+              "openai/gpt-realtime-2.1-mini"
+            ]
+          },
+          "voice": {
+            "type": "string"
+          },
+          "variables": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RealtimeVariable"
+            },
+            "maxProperties": 100
+          },
+          "max_duration_s": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 14400
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "maxProperties": 19
+          }
+        }
+      },
+      "RealtimeAgent": {
+        "type": "object",
+        "required": [
+          "id",
+          "object",
+          "name",
+          "instructions",
+          "first_speaker",
+          "model",
+          "voice",
+          "variables",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "object": {
+            "type": "string",
+            "const": "realtime_agent"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "opening": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "first_speaker": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "caller"
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "voice": {
+            "type": "string"
+          },
+          "variables": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RealtimeVariable"
+            }
+          },
+          "max_duration_s": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The agent's tools by name (`end_call` always). Add others with `PATCH /api/v2/agents/{agent_id}`; an update here keeps them."
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "description": "The version shown."
+          },
+          "latest_version": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Hints from the agent check (they never block saving). Only when there are any."
+          }
+        }
+      },
+      "RealtimeAgentSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "object",
+          "name",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "object": {
+            "type": "string",
+            "const": "realtime_agent"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RealtimeAgentList": {
+        "type": "object",
+        "required": [
+          "object",
+          "data",
+          "next_cursor"
+        ],
+        "properties": {
+          "object": {
+            "type": "string",
+            "const": "list"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RealtimeAgentSummary"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `cursor` for more. A page can be shorter than `limit` (even empty) while this is set."
+          }
+        }
+      },
+      "RealtimeModel": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "default_voice",
+          "voices",
+          "default"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "default_voice": {
+            "type": "string"
+          },
+          "voices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "default": {
+            "type": "boolean",
+            "description": "The model used when `model` is left out."
+          }
+        }
+      },
+      "RealtimeModelList": {
+        "type": "object",
+        "required": [
+          "object",
+          "data"
+        ],
+        "properties": {
+          "object": {
+            "type": "string",
+            "const": "list"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RealtimeModel"
+            }
+          }
+        }
+      },
+      "RealtimeError": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "message",
+              "code"
+            ],
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string"
+              },
+              "errors": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "loc": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "securitySchemes": {

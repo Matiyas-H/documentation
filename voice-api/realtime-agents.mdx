@@ -1,0 +1,274 @@
+---
+title: "Realtime agents"
+description: "Agents on one speech-to-speech model: it hears the caller, decides when they have finished and answers in its own voice. A short API: name, instructions, model, voice."
+---
+
+A **realtime agent** runs on one speech-to-speech model. The model hears the
+caller, decides when they have finished and answers in its own voice. There is
+no speech-to-text, language model or voice to choose separately, and no
+turn-detection to tune. That makes realtime agents quick to set up and quick to
+answer. They also handle tone better, because the model hears how something was
+said, not only the words.
+
+Realtime agents run on the same engine as every other Voice API agent. They are
+called, numbered, recorded, reported and billed the same way. They have an API
+of their own, `/api/v2/realtime-agents`, with only the fields they need:
+
+```bash
+GET    /api/v2/realtime-agents/models    # the models and their voices
+POST   /api/v2/realtime-agents           # create
+GET    /api/v2/realtime-agents           # list
+GET    /api/v2/realtime-agents/{id}      # read (?version=N for an older version)
+PATCH  /api/v2/realtime-agents/{id}      # update; a change makes a new version
+DELETE /api/v2/realtime-agents/{id}      # delete (?force=true unassigns its phone numbers)
+```
+
+Calls use the same endpoints as every agent: `POST /api/v2/calls/web` and
+`/api/v2/calls/outbound` with the agent's `id`. See [Calls](/voice-api/calls).
+
+<Tip>
+  Choose a realtime agent for a natural, fast conversation. Choose a
+  [Voice API agent](/voice-api/agents) when you need a specific
+  speech-to-text, language model or voice, hand-offs between several agents,
+  or post-call analysis.
+</Tip>
+
+## Create one
+
+```bash
+curl -X POST "https://api.omnia-voice.com/api/v2/realtime-agents" \
+  -H "X-API-Key: $OMNIA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d '{
+    "name": "Front desk",
+    "instructions": "You are the receptionist for Northwind Dental. Answer questions about opening hours and services, and book appointments. Never quote prices. The caller is {{caller_name}}.",
+    "opening": "Greet {{caller_name}} by name, say you are the Northwind Dental assistant and ask how you can help.",
+    "model": "google/gemini-3.8-live",
+    "voice": "Kore",
+    "variables": {
+      "caller_name": { "description": "The caller'"'"'s first name", "default": "there" }
+    }
+  }'
+```
+
+The reply is the agent, version 1:
+
+```json
+{
+  "id": "agt_01a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6",
+  "object": "realtime_agent",
+  "name": "Front desk",
+  "description": null,
+  "instructions": "You are the receptionist for Northwind Dental. …",
+  "opening": "Greet {{caller_name}} by name, say you are the Northwind Dental assistant and ask how you can help.",
+  "first_speaker": "agent",
+  "model": "google/gemini-3.8-live",
+  "voice": "Kore",
+  "variables": { "caller_name": { "description": "The caller's first name", "default": "there" } },
+  "max_duration_s": 1800,
+  "tools": ["end_call"],
+  "metadata": {},
+  "version": 1,
+  "latest_version": 1,
+  "created_at": "2026-12-07T10:00:00Z",
+  "updated_at": "2026-12-07T10:00:00Z"
+}
+```
+
+<ParamField body="name" type="string" required>
+  1–200 characters. Shown in the dashboard and on call records.
+</ParamField>
+
+<ParamField body="instructions" type="string" required>
+  Who the agent is, what it helps with and what it must never do. The model
+  follows them for the whole call. `{{variables}}` are filled in when the call
+  starts.
+</ParamField>
+
+<ParamField body="opening" type="string">
+  How the agent opens the call. This is **an instruction, not a script**: a
+  realtime model speaks in its own words and has no text-to-speech to read a
+  fixed line, so "Greet the caller by name and ask how you can help" works, and a
+  word-for-word greeting is paraphrased. Leave it out to let the agent greet from
+  its instructions.
+</ParamField>
+
+<ParamField body="first_speaker" type="string" default="agent">
+  `agent` or `caller`. With `caller` the agent waits for the caller to speak
+  first, and `opening` is not used.
+</ParamField>
+
+<ParamField body="model" type="string" default="google/gemini-3.8-live">
+  One of the [models below](#models-and-voices).
+</ParamField>
+
+<ParamField body="voice" type="string">
+  One of the model's voices, in any case. Left out, the model's default voice. A
+  voice the model does not have is refused (`400 VOICE_NOT_AVAILABLE`, listing
+  the voices it does have), never swapped for another.
+</ParamField>
+
+<ParamField body="variables" type="object">
+  The `{{placeholders}}` the agent uses, by name. See [Variables](#variables).
+</ParamField>
+
+<ParamField body="max_duration_s" type="integer" default="1800">
+  60–14400. The call ends on its own after this long, and the agent is told a
+  minute before so it can wrap up.
+</ParamField>
+
+<ParamField body="id" type="string">
+  Your own id (letters, digits and `_ . : -`, up to 128 characters). Generated
+  (`agt_…`) when left out.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Up to 1000 characters, for your own reference. The model never sees it.
+</ParamField>
+
+<ParamField body="metadata" type="object">
+  Up to 19 string labels of your own.
+</ParamField>
+
+Unknown fields are refused (`400 INVALID_REQUEST`), so a misspelt field name is
+an error, not a setting silently ignored.
+
+## Models and voices
+
+```bash
+curl "https://api.omnia-voice.com/api/v2/realtime-agents/models" \
+  -H "X-API-Key: $OMNIA_API_KEY"
+```
+
+returns each model with its voices. As of December 2026:
+
+| `model` | | Voices |
+| --- | --- | --- |
+| `google/gemini-3.8-live` | A good default. Used when `model` is left out | 30 voices; default `Puck` |
+| `google/gemini-3.8-live-extended-thinking` | Thinks longer before it answers, for harder questions | The same 30 voices |
+| `google/gemini-4-live` | Google's newest live speech model | The same 30 voices |
+| `openai/gpt-live-1` | Full duplex: listens while it talks and can react mid-sentence | `marin` (default), `beacon`, `cedar`, `cinder`, `stone`, `vesper` |
+| `openai/gpt-live-1.1` | The newer full-duplex model | The same 6 voices |
+| `openai/gpt-realtime-2.1-mini` | A smaller, faster model | `marin` |
+
+The Gemini voices are `Achernar`, `Achird`, `Algenib`, `Algieba`, `Alnilam`,
+`Aoede`, `Autonoe`, `Callirrhoe`, `Charon`, `Despina`, `Enceladus`, `Erinome`,
+`Fenrir`, `Gacrux`, `Iapetus`, `Kore`, `Laomedeia`, `Leda`, `Orus`, `Puck`,
+`Pulcherrima`, `Rasalgethi`, `Sadachbia`, `Sadaltager`, `Schedar`, `Sulafat`,
+`Umbriel`, `Vindemiatrix`, `Zephyr` and `Zubenelgenubi`. Read the list from the
+API rather than copying it: models are added over time.
+
+<Note>
+  The [voice directory](/voice-api/models-and-voices#the-voice-directory) and
+  the catalogue describe the voices and models of Voice API agents. A realtime
+  agent uses only the models and voices listed here.
+</Note>
+
+## Variables
+
+A variable is a `{{name}}` placeholder in the instructions or the opening,
+filled in when a call starts, so one agent can greet every caller by name or
+know which account it is talking about. Declare each one:
+
+<ParamField body="variables.{name}.default" type="string">
+  Used when a call does not pass a value.
+</ParamField>
+
+<ParamField body="variables.{name}.required" type="boolean" default="false">
+  A web or outbound call without a value (and without a default) is refused with
+  `422 missing_variable`, so the agent never reads a placeholder out loud.
+</ParamField>
+
+<ParamField body="variables.{name}.description" type="string">
+  What it is, for the people reading the agent.
+</ParamField>
+
+<ParamField body="variables.{name}.schema" type="object">
+  What a value must look like: a JSON Schema for one value (`type`, `enum`,
+  `pattern`, `format`, `minimum`/`maximum`…). A call with a value that does not
+  fit is refused with `422 invalid_variable`.
+</ParamField>
+
+Names are letters, digits and `_`, and don't start with a digit. Once any
+variable is declared, every placeholder must be declared or built in
+(`caller_number`, `date`, `time` and the others in
+[Built-in variables](/voice-api/agents#built-in-variables)); otherwise saving fails with `422 invalid_agent`
+naming the undeclared one.
+
+Pass the values when you start the call:
+
+```bash
+curl -X POST "https://api.omnia-voice.com/api/v2/calls/web" \
+  -H "X-API-Key: $OMNIA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "agent_id": "agt_01a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6",
+    "variables": { "caller_name": "Ada" }
+  }'
+```
+
+For calls to one of your numbers, put the values in the
+[phone number's](/voice-api/phone-numbers) `overrides.variables`.
+
+## Update one
+
+Send only what changes:
+
+```bash
+curl -X PATCH "https://api.omnia-voice.com/api/v2/realtime-agents/agt_01a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6" \
+  -H "X-API-Key: $OMNIA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "model": "openai/gpt-live-1", "voice": "cedar" }'
+```
+
+- A change to anything but `description` and `metadata` is saved as a **new
+  version**. Calls already running keep the version they started with.
+- Changing `model` without `voice` keeps the voice if the new model has it, and
+  otherwise uses the new model's default voice. The reply shows which.
+- `variables` and `metadata` replace the whole object. `opening: null` removes
+  the opening.
+
+## Tools and everything else
+
+A realtime agent always has the `end_call` tool, so it can hang up when the
+conversation is over. Everything the short form does not cover (more
+[tools](/voice-api/tools), webhooks, recording, phone-line settings) lives in the
+agent's full [definition](/voice-api/agents). Read it and change it with
+`GET`/`PATCH /api/v2/agents/{agent_id}`, using the same id. An update through
+`/api/v2/realtime-agents` changes only its own fields and keeps the rest. The
+`tools` field in its replies lists the agent's tools by name.
+
+## An agent stays a realtime agent
+
+An agent's kind is fixed when it is created. A realtime agent cannot become a
+Voice API agent, and a Voice API agent cannot become a realtime one, through
+either API. A model of the other kind is refused with `400 AGENT_KIND_CHANGE`,
+whether it comes in an update or in a call's, campaign's or phone number's
+`overrides`. To switch, create a new agent. A Voice API agent's id is a `404` at
+`/api/v2/realtime-agents/{id}`; use `/api/v2/agents` for it.
+
+Only the models listed above can be used, wherever a model is set: through
+either API, in `overrides`, or in an inline `agent` on a call. Any other model
+is refused with `400 REALTIME_MODEL_UNAVAILABLE`.
+
+## Errors
+
+| Status | `code` | What it means |
+| --- | --- | --- |
+| `400` | `INVALID_REQUEST` | A field is missing, has the wrong type, or is not a field of this API. `error.errors[].loc` names it |
+| `400` | `REALTIME_MODEL_UNAVAILABLE` | Not one of the realtime models above |
+| `400` | `VOICE_NOT_AVAILABLE` | The model has no such voice; the message lists its voices |
+| `400` | `AGENT_KIND_CHANGE` | An update or overrides would turn the agent into the other kind |
+| `404` | `NOT_FOUND` | No realtime agent with this id |
+| `422` | `invalid_agent` | The agent does not validate, for example an undeclared `{{placeholder}}` |
+
+The other errors (authentication, credit, rate limits) are the same as everywhere
+in API v2: see [Errors and limits](/voice-api/errors).
+
+## In the dashboard
+
+**Agents → New agent → Realtime API** builds the same agent with a form: name,
+instructions, opening, model, voice (with samples), tools, variables, phone
+numbers and the website widget. Agents made in the dashboard and through the API
+are the same agents, so you can create one in either and change it in the other.
