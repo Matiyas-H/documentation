@@ -2,7 +2,7 @@
 
 Documentation for the **Omnia Voice** API — voice AI agents that answer the
 phone, call your tools, and speak 50+ languages. Published with Mintlify at
-`omnia-voice.com/docs`.
+`guide.omnia-voice.com`. (`www.omnia-voice.com/docs` redirects there.)
 
 ## The one rule
 
