@@ -2,6 +2,11 @@
 # .git, .github, .claude, .agents, .idea, node_modules,
 # README.md, LICENSE.md, CHANGELOG.md, CONTRIBUTING.md
 
+# Notes for people and agents working in this repo, not documentation.
+# Mintlify skips README.md but not this, so it was published at /AGENTS,
+# listed in the sitemap and included in llms-full.txt.
+AGENTS.md
+
 # Draft content
 drafts/
 *.draft.mdx
