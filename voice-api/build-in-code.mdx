@@ -140,12 +140,12 @@ npx @omnia-voice/voice-api skill install
 Add `--global` for every project; `skill print` shows it for other assistants.
 </Card>
 
-<Card title="MCP server" icon="plug">
-For Claude Desktop, Claude Code, Cursor and other MCP clients: tools to find
-models and voices, validate, create and update agents, and read calls.
+<Card title="MCP server" icon="plug" href="/voice-api/mcp">
+For Claude, ChatGPT, Cursor and other MCP clients: sign in at
+`https://mcp.omnia-voice.com`, or run it locally with a key.
 
 ```bash
-claude mcp add omnia-voice --env OMNIA_VOICE_API_KEY=your-secret-key -- npx -y @omnia-voice/mcp
+claude mcp add --transport http omnia-voice https://mcp.omnia-voice.com
 ```
 </Card>
 

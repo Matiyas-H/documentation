@@ -1,0 +1,157 @@
+---
+title: "MCP server"
+description: "Build, test and run voice agents from Claude, ChatGPT, Cursor or any MCP client: sign in, pick a workspace, ask."
+---
+
+The Omnia Voice MCP server lets an AI assistant work with your voice agents. Ask
+*"build me a receptionist for my dental clinic that answers in Finnish, test it, and
+give me a link to try it"*, and the assistant does the following:
+
+1. Picks the models and a voice.
+2. Writes the [agent definition](/voice-api/agents).
+3. Runs test conversations.
+4. Saves the agent in your workspace.
+
+## Connect
+
+<Tabs>
+<Tab title="Hosted (sign in)">
+
+Add this URL as a remote MCP server:
+
+```
+https://mcp.omnia-voice.com
+```
+
+The assistant opens an Omnia Voice sign-in page. There you pick the **workspace** and
+what the assistant may do:
+
+| Permission | Lets the assistant |
+|---|---|
+| Read | Look at agents, calls, reports, numbers and campaigns. Run free test conversations. Always on. |
+| Change agents and settings | Create, edit and delete agents, tools, webhooks and number assignments. |
+| Place phone calls | Place outbound calls and start campaigns. These use credit. Off by default. |
+
+Connecting creates an API key named after the app, for example **"Claude (MCP)"**. To
+disconnect, delete that key on the **API keys** page.
+
+- **Claude** (claude.ai, Claude Desktop): Settings → **Connectors** → **Add custom connector**.
+- **ChatGPT**: add a custom MCP server in developer mode, with OAuth.
+- **Claude Code**:
+  ```bash
+  claude mcp add --transport http omnia-voice https://mcp.omnia-voice.com
+  ```
+- **Cursor** (`.cursor/mcp.json`):
+  ```json
+  { "mcpServers": { "omnia-voice": { "url": "https://mcp.omnia-voice.com" } } }
+  ```
+- **VS Code**:
+  ```bash
+  code --add-mcp '{"name":"omnia-voice","type":"http","url":"https://mcp.omnia-voice.com"}'
+  ```
+
+</Tab>
+<Tab title="Hosted (API key)">
+
+For clients without sign-in support, send a secret workspace API key as a bearer token:
+
+```json
+{
+  "mcpServers": {
+    "omnia-voice": {
+      "url": "https://mcp.omnia-voice.com",
+      "headers": { "Authorization": "Bearer your-secret-key" }
+    }
+  }
+}
+```
+
+To narrow what the connection offers, add `?read_only=1` (only reading) or
+`?no_spend=1` (no calls or campaigns) to the URL.
+
+</Tab>
+<Tab title="Local (npx)">
+
+Runs on your machine over stdio, with a secret API key:
+
+```bash
+claude mcp add omnia-voice --env OMNIA_VOICE_API_KEY=your-secret-key -- npx -y @omnia-voice/mcp
+```
+
+```json Claude Desktop / Cursor
+{
+  "mcpServers": {
+    "omnia-voice": {
+      "command": "npx",
+      "args": ["-y", "@omnia-voice/mcp"],
+      "env": { "OMNIA_VOICE_API_KEY": "your-secret-key" }
+    }
+  }
+}
+```
+
+The flags `--read-only` and `--no-spend` narrow it the same way.
+
+</Tab>
+</Tabs>
+
+### Docs only
+
+The documentation server needs no account. It searches this guide, reads pages and looks up
+request and response shapes in the API reference:
+
+```
+https://mcp.omnia-voice.com/docs
+```
+
+To run it locally instead: `npx -y @omnia-voice/mcp --docs`.
+
+## What it can do
+
+| | Tools |
+|---|---|
+| Learn | `get_building_guide`, `search_docs`, `get_doc_page`, `get_api_schema`, `get_connection_info` |
+| Agents | `list_agents`, `get_agent`, `list_agent_versions`, `validate_agent`, `run_agent_tests`, `create_agent`, `update_agent`, `delete_agent`, `try_agent` |
+| Models and voices | `search_models` (LLM, speech-to-text, text-to-speech, realtime), `get_model_options`, `find_voices`, `get_voice` |
+| Tools | `list_tools`, `create_tool`, `update_tool`, `import_tool_definition`, `list_secrets`, `set_secret` |
+| Calls | `list_calls`, `get_call`, `get_call_report`, `get_call_events`, `place_outbound_call`, `hang_up_call` |
+| Campaigns | `list_campaigns`, `get_campaign`, `list_campaign_contacts`, `start_campaign`, `pause_campaign`, `resume_campaign`, `cancel_campaign` |
+| Phone and events | `list_phone_numbers`, `assign_agent_to_number`, `list_webhooks`, `create_webhook` |
+
+`run_agent_tests` runs scripted or simulated conversations against an agent, with its tools
+mocked. It's free, so the assistant can check its work before anything goes live.
+
+## Safety
+
+- **Actions that cost money or can't be undone take two steps.** These are placing a call,
+  starting or resuming a campaign, cancelling a campaign, and deleting an agent.
+  1. The first request returns a **preview**: who is called, from which number, and by which
+     agent. You see it before anything happens.
+  2. The action runs only when the assistant sends the preview's confirmation back.
+  - A confirmation matches exactly those details.
+  - It expires after a few minutes and works once.
+- **AI disclosure.** Before a call or campaign, the preview checks whether the agent says it
+  is an AI. Many jurisdictions require that. If it doesn't, the preview warns you.
+- **Limits.** Each connection can place at most 20 calls and start 5 campaigns an hour. Use
+  the dashboard or the API for more.
+- **Same rules as the API.** Every request runs through the [API](/voice-api/overview) with the
+  connection's key, so your workspace's credit, rate limits, audit log and permissions apply.
+- **Secrets are write-only.** `set_secret` stores a value and never shows it again.
+
+<Note>
+A phone call can't run inside a chat. `try_agent` returns the dashboard link where you press
+**Test call**. Afterwards, `list_calls` and `get_call_report` let the assistant read what
+happened and improve the agent.
+</Note>
+
+## For MCP client developers
+
+| | |
+|---|---|
+| Transport | Streamable HTTP, stateless, JSON responses (MCP 2025-11-25) |
+| Discovery | `401` with `WWW-Authenticate: Bearer resource_metadata=…`; `/.well-known/oauth-protected-resource` |
+| Authorization server | `https://dashboard.omnia-voice.com` (`/.well-known/oauth-authorization-server`) |
+| Client registration | Client ID Metadata Documents (`client_id_metadata_document_supported`); dynamic registration (RFC 7591) |
+| Client authentication | `none` (public clients, PKCE S256) or `private_key_jwt` |
+| Scopes | `voice:read`, `voice:write`, `voice:spend`; a tool outside the granted scopes answers `403 insufficient_scope` |
+| Tokens | Access 1 hour; refresh 60 days, rotated on every use; bound to the `resource` (RFC 8707); `iss` in responses (RFC 9207) |
