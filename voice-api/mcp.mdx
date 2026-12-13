@@ -32,8 +32,15 @@ what the assistant may do:
 | Change agents and settings | Create, edit and delete agents, tools, webhooks and number assignments. |
 | Place phone calls | Place outbound calls and start campaigns. These use credit. Off by default. |
 
-Connecting creates an API key named after the app, for example **"Claude (MCP)"**. To
-disconnect, delete that key on the **API keys** page.
+Connecting creates an API key named after the app, for example **"Claude (MCP)"**, in each
+workspace you tick. To disconnect a workspace, delete that key on its **API keys** page.
+
+**Several workspaces.** Each workspace is its own account, with its own agents, numbers,
+calls and credit. You can tick more than one, and then:
+- The assistant has to name the workspace for every action, and asks you when it's unclear.
+- Previews of calls, campaigns and deletes show which workspace they act in.
+- There is no "switch workspace" command: one connection serves all your chats, so one chat
+  can never move another to a different workspace.
 
 - **Claude** (claude.ai, Claude Desktop): Settings → **Connectors** → **Add custom connector**.
 - **ChatGPT**: add a custom MCP server in developer mode, with OAuth.
@@ -132,8 +139,13 @@ mocked. It's free, so the assistant can check its work before anything goes live
   - It expires after a few minutes and works once.
 - **AI disclosure.** Before a call or campaign, the preview checks whether the agent says it
   is an AI. Many jurisdictions require that. If it doesn't, the preview warns you.
-- **Limits.** Each connection can place at most 20 calls and start 5 campaigns an hour. Use
-  the dashboard or the API for more.
+- **At most 5 calls at once per workspace.** That counts live calls from any source, plus the
+  slots reserved by running and scheduled campaigns.
+  - A call that would be the sixth is refused, and the preview says so.
+  - A new campaign's `max_concurrency` is lowered to what's free.
+  - A paused campaign resumes only if it fits.
+- **Hourly ceilings.** On top of that, at most 100 calls and 20 campaigns an hour per workspace
+  through an assistant. Use the dashboard or the API for more.
 - **Same rules as the API.** Every request runs through the [API](/voice-api/overview) with the
   connection's key, so your workspace's credit, rate limits, audit log and permissions apply.
 - **Secrets are write-only.** `set_secret` stores a value and never shows it again.
