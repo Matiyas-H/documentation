@@ -1,0 +1,291 @@
+---
+title: "Supported models"
+description: "Every speech-to-text, language and text-to-speech model a Voice API agent can use, by provider."
+---
+
+These are the models in the catalogue on 14 December 2026: 26 speech-to-text, 52 language and 27 text-to-speech models. They all run on Omnia and are billed from your credits, so you need no account or key with the provider.
+
+Put the **Model id** in the agent definition's `models`, with `provider` set to `"omnia"`:
+
+```json
+{ "provider": "omnia", "model": "deepgram/nova-3", "language": "en" }
+```
+
+New models are added and old ones retired regularly. The live list is always
+`GET /api/v2/catalog/providers/omnia/models?kind=stt|llm|tts`: see
+[Models and voices](/voice-api/models-and-voices) for how to check a model's languages,
+options and voices.
+
+| Provider | Speech-to-text | Language models | Text-to-speech |
+| --- | --- | --- | --- |
+| AssemblyAI | 6 | – | 1 |
+| Cartesia | 2 | – | 9 |
+| Deepgram | 10 | – | 2 |
+| DeepSeek | – | 2 | – |
+| Fish Audio | – | – | 3 |
+| Google | 1 | 15 | 2 |
+| Gradium | – | – | 2 |
+| Inworld | 1 | – | 5 |
+| Meta | 1 | 2 | – |
+| Moonshot AI | – | 1 | – |
+| OpenAI | 1 | 24 | – |
+| Rime | – | – | 2 |
+| Speechmatics | 2 | – | – |
+| xAI | 2 | 7 | 1 |
+| Z.ai | – | 1 | – |
+
+## Speech-to-text
+
+Used in the `stt` slot. **Languages** is how many language codes the model lists. Models marked `multi` can detect the caller's language themselves: set `"language": "multi"`.
+
+### AssemblyAI
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `assemblyai/assemblyai-stt-3-7-realtime-agent` | STT 3.7 Realtime Agent | 69 |  |
+| `assemblyai/universal-3-6-pro` | Universal-3.6 Pro | 69 |  |
+| `assemblyai/universal-3-5-pro` | Universal-3.5 Pro | 56 |  |
+| `assemblyai/universal-streaming` | Universal-Streaming | 2 |  |
+| `assemblyai/universal-streaming-multilingual` | Universal-Streaming-Multilingual | 44, auto-detect (`multi`) |  |
+| `assemblyai/u3-rt-pro` | – | – |  |
+
+### Cartesia
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `cartesia/ink-2` | Ink 2 | 1 |  |
+| `cartesia/ink-whisper` | Ink Whisper | 100 |  |
+
+### Deepgram
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `deepgram/flux-general-en` | Flux | 1 |  |
+| `deepgram/flux-general-multi` | Flux (Multilingual) | 11, auto-detect (`multi`) |  |
+| `deepgram/nova-3` | Nova-3 | 84, auto-detect (`multi`) |  |
+| `deepgram/nova-3-medical` | Nova-3 Medical | 8 |  |
+| `deepgram/nova-3-pharma` | Nova-3 Pharma | 8 |  |
+| `deepgram/nova-2` | Nova-2 | 54, auto-detect (`multi`) |  |
+| `deepgram/nova-2-conversationalai` | Nova-2 Conversational AI | 2 |  |
+| `deepgram/nova-2-medical` | Nova-2 Medical | 2 |  |
+| `deepgram/nova-2-phonecall` | Nova-2 Phone Call | 2 |  |
+| `deepgram/flux-general` | Flux | 11, auto-detect (`multi`) |  |
+
+### Google
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `google/gemini-3.5-transcribe-live` | Gemini 3.5 Transcribe Live | 26 |  |
+
+### Inworld
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `inworld/inworld-stt-1` | Inworld STT 1 | 2 |  |
+
+### Meta
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `meta/muse-voice-transcribe-1.0` | Muse Voice Transcribe 1.0 | 25 |  |
+
+### OpenAI
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `openai/gpt-live-transcribe` | GPT-Live Transcribe | 65, auto-detect (`multi`) |  |
+
+### Speechmatics
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `speechmatics/linden-1` | Speechmatics Linden-1 | 61 |  |
+| `speechmatics/oak-1` | Speechmatics Oak-1 | 56, auto-detect (`multi`) |  |
+
+### xAI
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `xai/stt-1` | Speech to Text | 25 |  |
+| `xai/stt-2` | Speech to Text 2 | 25 |  |
+
+## Language models
+
+Used in the `llm` slot. Language models take no `language`: they follow the language of your instructions and the caller.
+
+### DeepSeek
+
+| Model id | Name | Notes |
+| --- | --- | --- |
+| `deepseek-ai/deepseek-v4-pro` | DeepSeek-V4 Pro |  |
+| `deepseek-ai/deepseek-v4.1-flash` | DeepSeek-V4.1 Flash |  |
+
+### Google
+
+| Model id | Name | Notes |
+| --- | --- | --- |
+| `google/gemini-3-flash-preview` | Gemini 3 Flash |  |
+| `google/gemini-3.1-flash-lite` | Gemini 3.1 Flash Lite |  |
+| `google/gemini-3.1-pro-preview` | Gemini 3.1 Pro |  |
+| `google/gemini-3.5-flash` | Gemini 3.5 Flash |  |
+| `google/gemini-3.5-flash-lite` | Gemini 3.5 Flash Lite |  |
+| `google/gemini-3.8-flash` | Gemini 3.8 Flash |  |
+| `google/gemini-4-argon` | Gemini 4 Argon |  |
+| `google/gemini-4-hydrogen` | Gemini 4 Hydrogen |  |
+| `google/gemini-4-neon` | Gemini 4 Neon |  |
+| `google/gemini-decision-1` | Gemini Decision 1 |  |
+| `google/gemma-4-31b-it` | Gemma 4 31B |  |
+| `google/gemini-3-flash` | Gemini 3 Flash |  |
+| `google/gemini-3.1-pro` | Gemini 3.1 Pro |  |
+| `google/gemini-3.6-flash` | Gemini 3.6 Flash | Deprecated: retires November 19, 2026. Use `google/gemini-3.8-flash` |
+| `google/gemini-3.7-flash` | Gemini 3.7 Flash | Deprecated: retires January 28, 2027. Use `google/gemini-3.8-flash` |
+
+### Meta
+
+| Model id | Name | Notes |
+| --- | --- | --- |
+| `meta/muse-spark-1.3` | Muse Spark 1.3 |  |
+| `meta/muse-wonder-1.0` | Muse Wonder 1.0 |  |
+
+### Moonshot AI
+
+| Model id | Name | Notes |
+| --- | --- | --- |
+| `moonshotai/kimi-k2.6` | Kimi K2.6 |  |
+
+### OpenAI
+
+| Model id | Name | Notes |
+| --- | --- | --- |
+| `openai/chat-latest` | ChatGPT Latest |  |
+| `openai/gpt-5` | GPT-5 |  |
+| `openai/gpt-5-mini` | GPT-5 mini |  |
+| `openai/gpt-5-nano` | GPT-5 nano |  |
+| `openai/gpt-5.2` | GPT-5.2 |  |
+| `openai/gpt-5.4` | GPT-5.4 |  |
+| `openai/gpt-5.4-mini` | GPT-5.4 mini |  |
+| `openai/gpt-5.5` | GPT-5.5 |  |
+| `openai/gpt-5.6-luna` | GPT-5.6 Luna |  |
+| `openai/gpt-5.6-sol` | GPT-5.6 Sol |  |
+| `openai/gpt-5.6-terra` | GPT-5.6 Terra |  |
+| `openai/gpt-6-luna` | GPT-6 Luna |  |
+| `openai/gpt-6-luna-decisions` | GPT-6 Luna (Decisions) |  |
+| `openai/gpt-6-sol` | GPT-6 Sol |  |
+| `openai/gpt-6.1-sol` | GPT-6.1 Sol |  |
+| `openai/gpt-6.1-terra` | GPT-6.1 Terra |  |
+| `openai/gpt-oss-120b` | GPT OSS 120B |  |
+| `openai/gpt-4.1` | GPT-4.1 | Deprecated: retires April 14, 2027. Use `google/gemma-4-31b-it` |
+| `openai/gpt-4.1-mini` | GPT-4.1 mini | Deprecated: retires April 14, 2027. Use `google/gemma-4-31b-it` |
+| `openai/gpt-4.1-nano` | GPT-4.1 nano | Deprecated: retires April 14, 2027. Use `google/gemma-4-31b-it` |
+| `openai/gpt-4o` | GPT-4o | Deprecated: retires April 14, 2027. Use `google/gemma-4-31b-it` |
+| `openai/gpt-4o-mini` | GPT-4o mini | Deprecated: retires April 14, 2027. Use `google/gemma-4-31b-it` |
+| `openai/gpt-5.1` | GPT-5.1 | Deprecated: retires April 1, 2027. Use `openai/gpt-6-sol` |
+| `openai/gpt-5.4-nano` | GPT-5.4 nano | Deprecated: retires April 1, 2027. Use `openai/gpt-6-luna` |
+
+### xAI
+
+| Model id | Name | Notes |
+| --- | --- | --- |
+| `xai/grok-4.20-0309-non-reasoning` | Grok 4.20 |  |
+| `xai/grok-4.20-0309-reasoning` | Grok 4.20 Reasoning |  |
+| `xai/grok-4.20-multi-agent-0309` | Grok 4.20 Multi-Agent |  |
+| `xai/grok-4.3` | Grok 4.3 |  |
+| `xai/grok-4.5` | Grok 4.5 |  |
+| `xai/grok-4.6` | Grok 4.6 |  |
+| `xai/grok-4.7` | Grok 4.7 |  |
+
+### Z.ai
+
+| Model id | Name | Notes |
+| --- | --- | --- |
+| `zai/glm-5.1` | – |  |
+
+## Text-to-speech
+
+Used in the `tts` slot, together with a `voice` that the model supports. Find voices for a language in the [voice directory](/voice-api/models-and-voices#the-voice-directory).
+
+### AssemblyAI
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `assemblyai/assemblyai-tts-1` | AssemblyAI TTS 1 | 6 |  |
+
+### Cartesia
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `cartesia/sonic-3` | Sonic 3 | 42 |  |
+| `cartesia/sonic-3-2026-01-12` | Sonic 3 (2026-01-12) | 42 |  |
+| `cartesia/sonic-3-latest` | Sonic 3 Latest | 42 |  |
+| `cartesia/sonic-3.5` | Sonic 3.5 | 40 |  |
+| `cartesia/sonic-3.5-2026-05-04` | Sonic 3.5 (2026-05-04) | 40 |  |
+| `cartesia/sonic-3.6` | Sonic 3.6 | 44 |  |
+| `cartesia/sonic-3.6-2026-08-27` | Sonic 3.6 (2026-08-27) | 44 |  |
+| `cartesia/sonic-latest` | Sonic Latest | 40 |  |
+| `cartesia/sonic-preview` | Sonic Preview | 44 |  |
+
+### Deepgram
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `deepgram/aura-2` | Aura-2 | 21 |  |
+| `deepgram/flux-tts` | Flux TTS | 5 |  |
+
+### Fish Audio
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `fishaudio/drama-3` | Drama 3 | 13 |  |
+| `fishaudio/s2-pro` | S2 Pro | 13 |  |
+| `fishaudio/s2.1-pro` | S2.1 Pro | 13 |  |
+
+### Google
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `google/gemini-3.8-flash-lite-tts` | Gemini 3.8 Flash-Lite TTS | 98 |  |
+| `google/gemini-3.8-flash-tts` | Gemini 3.8 Flash TTS | 125 |  |
+
+### Gradium
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `gradium/default` | Gradium TTS | 5 |  |
+| `gradium/gradium-tts-beta` | Gradium TTS Beta | 5 |  |
+
+### Inworld
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `inworld/inworld-tts-2` | Realtime TTS 2.0 | 94 |  |
+| `inworld/inworld-tts-2-flash` | Realtime TTS 2.0 Flash | 94 |  |
+| `inworld/inworld-tts-1.5` | Realtime TTS 1.5 | 15 |  |
+| `inworld/inworld-tts-1.5-max` | Realtime TTS 1.5 Max | 15 | Deprecated: retires December 15, 2026. Use `inworld/inworld-tts-2` |
+| `inworld/inworld-tts-1.5-mini` | Realtime TTS 1.5 Mini | 15 | Deprecated: retires December 15, 2026. Use `inworld/inworld-tts-2-flash` |
+
+### Rime
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `rime/coda` | Coda | 8 |  |
+| `rime/mistv3` | Mist v3 | 5 |  |
+
+### xAI
+
+| Model id | Name | Languages | Notes |
+| --- | --- | --- | --- |
+| `xai/tts-1` | Text to Speech | 21 |  |
+
+## Deprecated models
+
+A deprecated model still works until its retirement date; after that, calls with it fail and validation flags it. The **Notes** column names the replacement. [`POST /api/v2/agents/validate`](/voice-api/agents) warns about deprecated models in your agents before the date.
+
+## Your own provider account
+
+The models above run on Omnia with no setup. The catalogue also lists providers you can use with **your own account** at that provider. Their entries in `GET /api/v2/catalog/providers` say `platform_configured: false`, list the `credential_fields` they need, and the agent's model spec then needs `credentials`.
+
+- **Speech-to-text** (32): Amazon Web Services, AssemblyAI, Azure AI Speech, Baseten, Cartesia, Deepgram, Deepgram Flux, ElevenLabs, fal, Fireworks AI (speech), Gladia, Gnani, Google, Gradium, Groq, Inworld, Meta, Mistral AI, NAVER CLOVA, NVIDIA, OpenAI, Palabra, RTZR, Sarvam AI, Simplismart, SLNG, Smallest AI, Soniox, Speechmatics, Spitch, Telnyx, xAI
+- **Language models** (23): Amazon Web Services, Anthropic, Azure OpenAI, Baseten, Cerebras, CometAPI, DeepSeek, Fireworks AI, Google, Groq, Letta, Mistral AI, Nebius AI Studio, OctoAI, Ollama, OpenAI, OpenAI-compatible endpoint, OpenRouter, OVHcloud AI Endpoints, Perplexity, SambaNova, Sarvam AI, Together AI
+- **Text-to-speech** (39): Amazon Web Services, Async, Azure AI Speech, Baseten, Bland, CAMB.AI, Cartesia, Deepgram, ElevenLabs, Fish Audio, Gnani, Google, Gradium, Groq, Hume, Inworld, LMNT, MiniMax, Mistral AI, Murf, Neuphonic, NVIDIA, OpenAI, Palabra, Resemble AI, Respeecher, Rime, Sarvam AI, Simplismart, SLNG, Smallest AI, Soniox, Speechify, Speechmatics, Spitch, Telnyx, UpliftAI, Vakyam, xAI
+
+If you just want a model to work, use `omnia`.
