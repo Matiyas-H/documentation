@@ -1,0 +1,87 @@
+name: supported-models
+
+# Every day, rebuild voice-api/supported-models.mdx from the live catalogue (what customers can
+# use right now) and keep ONE pull request up to date when the list changed. A human merges.
+# Needs the repository secret OMNIA_API_KEY: any workspace API key (the catalogue is read-only).
+
+on:
+  schedule:
+    - cron: "47 6 * * *" # daily, 06:47 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: supported-models
+  cancel-in-progress: false
+
+env:
+  BRANCH: docs/supported-models-refresh
+  PAGE: voice-api/supported-models.mdx
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch the live catalogue
+        env:
+          OMNIA_API_KEY: ${{ secrets.OMNIA_API_KEY }}
+        run: python3 scripts/fetch_catalog.py /tmp/catalog.json
+      - name: Rebuild the page
+        id: diff
+        run: |
+          cp "$PAGE" /tmp/before.mdx
+          python3 scripts/supported_models.py /tmp/catalog.json > "$PAGE"
+          # The page states the date it was built: a new date alone is not a change.
+          norm() { sed -E 's/catalogue on [0-9]{1,2} [A-Z][a-z]+ [0-9]{4}/catalogue on DATE/' "$1"; }
+          if diff -q <(norm /tmp/before.mdx) <(norm "$PAGE") >/dev/null; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git diff --stat -- "$PAGE" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Leak check
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          if grep -nE -i "l[i]vekit|ultr[a]vox|f[i]xie-ai" "$PAGE"; then
+            echo "::error::internal provider name in the generated page"; exit 1
+          fi
+      - name: Broken links
+        if: steps.diff.outputs.changed == 'true'
+        run: npx -y mint broken-links
+      - name: Update the pull request
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          day=$(date -u +%Y-%m-%d)
+          git config user.name "docs-bot"
+          git config user.email "docs-bot@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add "$PAGE"
+          git commit -m "Supported models: refresh from the live catalogue ($day)"
+          git push --force origin "$BRANCH"
+          title="Supported models: refresh ($day)"
+          { echo "Daily rebuild of \`$PAGE\` from the live catalogue."; echo; echo '```'; git diff --stat HEAD~1 -- "$PAGE"; echo '```'; } > body.md
+          pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
+          if [ -n "$pr" ]; then
+            gh pr edit "$pr" --title "$title" --body-file body.md
+          elif ! gh pr create --base main --head "$BRANCH" --title "$title" --body-file body.md; then
+            # "Allow GitHub Actions to create pull requests" is off: one rolling issue instead.
+            compare="${{ github.server_url }}/${{ github.repository }}/compare/main...$BRANCH?expand=1"
+            { echo "Open a pull request from \`$BRANCH\`: $compare"; echo; cat body.md; } > issue.md
+            issue=$(gh issue list --state open --label supported-models --json number --jq '.[0].number')
+            if [ -n "$issue" ]; then
+              gh issue edit "$issue" --title "$title" --body-file issue.md
+            else
+              gh label create supported-models --color 0E8A16 --force >/dev/null
+              gh issue create --title "$title" --body-file issue.md --label supported-models
+            fi
+          fi
