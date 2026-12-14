@@ -59,8 +59,9 @@ Both must be clean. Every endpoint mentioned in prose must exist in
 - **Actions and knowledge bases** — deprecated in favour of corpora and tools
 - **Chatbots, conversations, service-agents** — a different product surface
 - **Noise/VAD settings** — hardcoded in the platform, not user-configurable
-- **Corpus management endpoints** — session-only, so documented as a dashboard
-  workflow rather than API surface
+- **Corpus management on API v1** — `/api/v1/knowledge-bases` is a retired stub.
+  Knowledge bases (corpora) are on API v2: `/api/v2/knowledge-bases`, documented
+  in `voice-api/knowledge-bases.mdx` (routes in `app/api/v2/knowledge-bases/`)
 
 Do not add them back without checking whether that is still true.
 
