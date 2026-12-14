@@ -134,7 +134,15 @@ w('')
 w("The models above run on Omnia with no setup. The catalogue also lists providers you can use "
   "with **your own account** at that provider. Their entries in "
   "`GET /api/v2/catalog/providers` say `platform_configured: false`, list the `credential_fields` "
-  "they need, and the agent's model spec then needs `credentials`.")
+  "they need, and the agent's model spec then needs `credentials`. In the dashboard, switch "
+  "a model to **Your own account** in the agent builder and paste the key once: it is saved as a "
+  "workspace secret, and the agent stores only its reference.")
+w('')
+w("The provider bills you for that model, and the minute costs less: the standard 8 credits, "
+  "minus 1 for your own speech-to-text, 2 for your own language model and 2 for your own "
+  "text-to-speech, so 3 credits a minute with all three on your own accounts. A model counts as "
+  "yours for a call only when it actually ran on your account: if a backup model on Omnia takes "
+  "over, that part of the call pays the standard rate.")
 w('')
 own = [p for p in providers if not p.get("platform_configured")]
 for k, title, _ in KINDS:
