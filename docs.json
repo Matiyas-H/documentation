@@ -50,6 +50,7 @@
               "voice-api/agents",
               "voice-api/build-in-code",
               "voice-api/tools",
+              "voice-api/knowledge-bases",
               "voice-api/calls",
               "voice-api/phone-numbers",
               "voice-api/campaigns",

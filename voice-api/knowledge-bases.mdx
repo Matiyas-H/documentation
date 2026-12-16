@@ -1,0 +1,182 @@
+---
+title: "Knowledge bases"
+description: "Give agents your documents, notes and website to answer from: upload once, connect to any agent, and it searches them mid-call."
+---
+
+A knowledge base is a searchable collection of your content: files, pasted
+text and websites. Connect one to an agent and the agent gets a search tool for
+it. When a caller asks something the knowledge base can answer (opening hours,
+prices, an error code in a manual), the agent searches it and answers from
+what it finds, instead of from its instructions or from guesswork.
+
+The same knowledge bases appear under **Knowledge bases** in the dashboard;
+anything created with the API shows up there and the other way round. An API
+key sees only its own workspace's knowledge bases.
+
+## Quick start
+
+<Steps>
+  <Step title="Create a knowledge base">
+    ```bash
+    curl -X POST https://api.omnia-voice.com/api/v2/knowledge-bases \
+      -H "X-API-Key: $OMNIA_API_KEY" -H "Content-Type: application/json" \
+      -d '{ "name": "Help center", "description": "Opening hours, prices, returns and the product manuals." }'
+    ```
+    The `description` matters: the agent sees it and uses it to decide when to
+    search.
+  </Step>
+  <Step title="Add content">
+    ```bash
+    # A file
+    curl -X POST https://api.omnia-voice.com/api/v2/knowledge-bases/$KB_ID/sources \
+      -H "X-API-Key: $OMNIA_API_KEY" -F "file=@price-list.pdf"
+
+    # Your website: every page under the address is read, and refreshed weekly
+    curl -X POST https://api.omnia-voice.com/api/v2/knowledge-bases/$KB_ID/sources \
+      -H "X-API-Key: $OMNIA_API_KEY" -H "Content-Type: application/json" \
+      -d '{ "type": "website", "url": "https://www.example.com/help" }'
+
+    # Pasted text
+    curl -X POST https://api.omnia-voice.com/api/v2/knowledge-bases/$KB_ID/sources \
+      -H "X-API-Key: $OMNIA_API_KEY" -H "Content-Type: application/json" \
+      -d '{ "type": "text", "name": "Opening hours", "text": "Mon-Fri 9-17, Sat 10-14, closed on Sundays." }'
+    ```
+  </Step>
+  <Step title="Wait until it is ready, then check what it answers">
+    ```bash
+    curl https://api.omnia-voice.com/api/v2/knowledge-bases/$KB_ID \
+      -H "X-API-Key: $OMNIA_API_KEY"          # each source's status: processing → ready
+
+    curl -X POST https://api.omnia-voice.com/api/v2/knowledge-bases/$KB_ID/search \
+      -H "X-API-Key: $OMNIA_API_KEY" -H "Content-Type: application/json" \
+      -d '{ "query": "are you open on saturday" }'
+    ```
+  </Step>
+  <Step title="Connect it to an agent">
+    ```bash
+    curl -X PUT https://api.omnia-voice.com/api/v2/agents/$AGENT_ID/knowledge-bases \
+      -H "X-API-Key: $OMNIA_API_KEY" -H "Content-Type: application/json" \
+      -d '{ "knowledge_base_ids": ["'$KB_ID'"], "filler": "One moment, let me check." }'
+    ```
+    The next call to the agent uses it.
+  </Step>
+</Steps>
+
+## Sources
+
+| `type` | How to add it | Notes |
+| --- | --- | --- |
+| `file` | `multipart/form-data`, field `file` | PDF, Word (`.docx`), Excel (`.xlsx`), OpenDocument, CSV, text, Markdown, HTML, JSON, YAML and images. Scanned pages and images are read too. Up to 10 MB for PDF and text files, 4 MB for others. |
+| `text` | `{ "type": "text", "name", "text" }` | Up to 10 MB. The name is indexed as a heading, so a search for "opening hours" finds a note named "Opening hours". |
+| `website` | `{ "type": "website", "url", "name"? }` | The site, or the section under the address, is read page by page (up to 200 pages). Sitemaps, feeds and link-only pages are skipped. Read again every week: changed pages are replaced and removed ones dropped. |
+
+A source answers once its `status` is `ready`:
+
+- **text**: a few seconds;
+- **most files and websites**: a minute or two;
+- **scanned PDFs and images**: up to about 30 minutes, because every page is
+  read as an image.
+
+Poll `GET /api/v2/knowledge-bases/{id}/sources/{source_id}`. While a website is
+being read, `crawl` shows `pages_read` of `pages_found`; afterwards `pages` is
+the count and `GET .../sources/{source_id}/pages` lists them.
+
+If a website's weekly refresh fails, the source stays `ready`, keeps answering
+from the pages it had, and shows the reason in `warning`. A source that never
+became ready has `status: "failed"` and the reason in `error`; delete it and add
+it again.
+
+Adding a file with the same name, text with the same name or a website with
+the same address as an existing source is refused (`409 DUPLICATE`). To replace
+one, delete it first.
+
+Deleting a source (`DELETE .../sources/{source_id}`) takes it out of search
+within about a minute.
+
+## Connecting agents
+
+There are three ways, and they all give the agent the same tool:
+
+<Tabs>
+  <Tab title="Set them on an agent">
+    `PUT /api/v2/agents/{agent_id}/knowledge-bases` sets exactly which
+    knowledge bases the agent uses (up to 10); `[]` detaches all. It works for
+    every agent, Voice API and Realtime alike, makes a new agent version and
+    keeps the agent's other tools. `GET` on the same path lists them.
+  </Tab>
+  <Tab title="In a definition">
+    In an agent definition's `tools`, a knowledge base is written as:
+
+    ```json
+    { "type": "knowledge_base", "knowledge_base_id": "YOUR_KNOWLEDGE_BASE_ID", "name": "search_help_center", "filler": "One moment." }
+    ```
+
+    `name` and `filler` are optional. Use it anywhere a definition goes:
+    creating and updating agents, `POST /api/v2/agents/validate`, and inline
+    agents on calls. Definitions you read back show knowledge bases in this
+    form, so you can send a definition you read straight back.
+  </Tab>
+  <Tab title="Realtime agents">
+    `/api/v2/realtime-agents` takes and returns `knowledge_base_ids`:
+
+    ```json
+    { "name": "Front desk", "instructions": "...", "knowledge_base_ids": ["YOUR_KNOWLEDGE_BASE_ID"] }
+    ```
+  </Tab>
+</Tabs>
+
+As with every tool, an agent can only call it if its own `tools` list names it.
+When no agent names a knowledge base's tool, it is added to the entry agent's
+list for you. In a multi-agent definition, list it on the other agents that
+should search it too.
+
+### What the agent does with it
+
+The tool's name is `search_` plus the knowledge base's name (for example
+`search_help_center`) unless you choose one. Its description tells the model
+what the knowledge base covers (your `description`), to search it when a
+question may be answered there, and to say it doesn't know rather than guess
+when the results don't answer the question.
+
+On each search the agent gets at most four passages, about 4,000 characters in
+all, cut around the lines that match the question. That is enough for an
+answer and short enough not to slow the reply.
+
+While it searches, the caller hears the `filler` if you set one. A search
+usually takes under a second.
+
+<Tip>
+  `POST /api/v2/knowledge-bases/{id}/search` returns `context`: exactly what an
+  agent would be given for that question. Use it to check a knowledge base
+  before a caller does.
+</Tip>
+
+### Writing content that answers well
+
+- **One topic per section, with a heading.** Searches return passages, not
+  whole documents. A passage under "Returns" that says "30 days" is found; a
+  "30 days" buried in a paragraph about something else may not be.
+- **Write the words callers use.** If people ask about "parking", say
+  "parking", not only "visitor facilities".
+- **Keep prices, hours and contact details in text, not only in images.**
+  Images are read, but text is read more reliably.
+- **Remove what is out of date.** The agent answers from what it finds. An old
+  price list in the knowledge base is an old price on the phone.
+
+## Deleting a knowledge base
+
+`DELETE /api/v2/knowledge-bases/{id}` deletes it with everything in it.
+Agents that still have it attached find nothing in it, so detach it from them
+too.
+
+## Errors
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 400 | `INVALID_REQUEST` | A field is missing or wrong; `errors` says which |
+| 400 | `FILE_TOO_LARGE`, `UNSUPPORTED_FILE_TYPE` | The file is too big, or not a kind that can be read |
+| 400 | `INVALID_INPUT` | The website address cannot be read: not http(s), or a private or local address |
+| 400 | `KNOWLEDGE_BASE_NOT_FOUND` | An agent tool names a knowledge base this workspace does not have |
+| 404 | `NOT_FOUND` | No such knowledge base or source in this workspace |
+| 409 | `DUPLICATE` | A source with that name or address is already there |
+| 502 | `KNOWLEDGE_STORE_ERROR` | The search store did not answer; try again |

@@ -43,6 +43,7 @@ with `/api/v2/tools` and shared by many agents; see
 | [`client_action`](#client-actions) | Asks your web app to do something, and can wait for its answer | web calls |
 | [`mcp`](#mcp-servers) | Every tool on an MCP server | all calls |
 | [`ref`](#workspace-tools) | A workspace tool, by id | |
+| [`knowledge_base`](/voice-api/knowledge-bases#connecting-agents) | Searches one of your [knowledge bases](/voice-api/knowledge-bases) | all calls |
 
 "Offered on" is each type's default `channels` (`inbound`, `outbound`, `web`).
 Set `channels` on a tool to narrow it; validation warns about a tool that would
