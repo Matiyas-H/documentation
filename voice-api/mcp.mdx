@@ -1,6 +1,6 @@
 ---
 title: "MCP server"
-description: "Build, test and run voice agents from Claude, ChatGPT, Cursor or any MCP client: sign in, pick a workspace, ask."
+description: "Build, test and run voice agents and their knowledge bases from Claude, ChatGPT, Cursor or any MCP client: sign in, pick a workspace, ask."
 ---
 
 The Omnia Voice MCP server lets an AI assistant work with your voice agents. Ask
@@ -11,6 +11,10 @@ give me a link to try it"*, and the assistant does the following:
 2. Writes the [agent definition](/voice-api/agents).
 3. Runs test conversations.
 4. Saves the agent in your workspace.
+
+It can also build the agent's [knowledge base](/voice-api/knowledge-bases) from
+your files, notes and website. It works with classic agents (the dashboard's
+classic builder) as well.
 
 ## Connect
 
@@ -28,9 +32,9 @@ what the assistant may do:
 
 | Permission | Lets the assistant |
 |---|---|
-| Read | Look at agents, calls, reports, numbers and campaigns. Run free test conversations. Always on. |
-| Change agents and settings | Create, edit and delete agents, tools, webhooks and number assignments. |
-| Place phone calls | Place outbound calls and start campaigns. These use credit. Off by default. |
+| Read | Look at agents, knowledge bases, calls, reports, numbers and campaigns. Search knowledge bases and run free test conversations. Always on. |
+| Change agents and settings | Create, edit and delete agents, knowledge bases, tools, webhooks and number assignments. Each delete asks you to confirm. |
+| Place phone calls | Place outbound calls (either kind of agent) and start campaigns. These use credit. Off by default. |
 
 Connecting creates an API key named after the app, for example **"Claude (MCP)"**, in each
 workspace you tick. To disconnect a workspace, delete that key on its **API keys** page.
@@ -42,7 +46,8 @@ calls and credit. You can tick more than one, and then:
 - There is no "switch workspace" command: one connection serves all your chats, so one chat
   can never move another to a different workspace.
 
-- **Claude** (claude.ai, Claude Desktop): Settings → **Connectors** → **Add custom connector**.
+- **Claude** (claude.ai, Claude Desktop): **Customize** → **Connectors** → **+** → **Add custom connector**.
+  On Team and Enterprise plans, an owner adds it first under Organization settings → Connectors.
 - **ChatGPT**: add a custom MCP server in developer mode, with OAuth.
 - **Claude Code**:
   ```bash
@@ -120,32 +125,47 @@ To run it locally instead: `npx -y @omnia-voice/mcp --docs`.
 | Learn | `get_building_guide`, `search_docs`, `get_doc_page`, `get_api_schema`, `get_connection_info` |
 | Agents | `list_agents`, `get_agent`, `list_agent_versions`, `validate_agent`, `run_agent_tests`, `create_agent`, `update_agent`, `delete_agent`, `try_agent` |
 | Models and voices | `search_models` (LLM, speech-to-text, text-to-speech, realtime), `get_model_options`, `find_voices`, `get_voice` |
-| Tools | `list_tools`, `create_tool`, `update_tool`, `import_tool_definition`, `list_secrets`, `set_secret` |
-| Calls | `list_calls`, `get_call`, `get_call_report`, `get_call_events`, `place_outbound_call`, `hang_up_call` |
-| Campaigns | `list_campaigns`, `get_campaign`, `list_campaign_contacts`, `start_campaign`, `pause_campaign`, `resume_campaign`, `cancel_campaign` |
-| Phone and events | `list_phone_numbers`, `assign_agent_to_number`, `list_webhooks`, `create_webhook` |
+| Realtime agents | `list_realtime_models`, `list_realtime_agents`, `get_realtime_agent`, `create_realtime_agent`, `update_realtime_agent` |
+| Knowledge bases | `list_knowledge_bases`, `get_knowledge_base`, `create_knowledge_base`, `update_knowledge_base`, `delete_knowledge_base`, `add_knowledge_text`, `add_knowledge_file`, `list_website_pages`, `add_knowledge_website`, `get_knowledge_source`, `list_source_pages`, `set_website_pages`, `remove_knowledge_source`, `search_knowledge_base`, `get_agent_knowledge_bases`, `set_agent_knowledge_bases` |
+| Tools | `list_tools`, `get_tool`, `list_tool_versions`, `create_tool`, `update_tool`, `delete_tool`, `import_tool_definition`, `list_secrets`, `set_secret`, `delete_secret` |
+| Calls | `list_calls`, `get_call`, `get_call_report`, `get_call_events`, `place_outbound_call`, `say_in_call`, `instruct_call`, `hang_up_call`, `update_call`, `delete_call_data` |
+| Campaigns | `list_campaigns`, `get_campaign`, `list_campaign_contacts`, `list_campaign_calls`, `start_campaign`, `pause_campaign`, `resume_campaign`, `cancel_campaign` |
+| Phone, events and audio | `list_phone_numbers`, `assign_agent_to_number`, `list_webhooks`, `create_webhook`, `update_webhook`, `rotate_webhook_secret`, `delete_webhook`, `list_audio_assets`, `delete_audio_asset` |
+| Classic agents | `classic_list_agents`, `classic_get_agent`, `classic_create_agent`, `classic_update_agent`, `classic_delete_agent`, `classic_list_languages`, `classic_list_voices`, `classic_list_tools`, `classic_list_system_tools`, `classic_get_tool`, `classic_create_tool`, `classic_update_tool`, `classic_delete_tool`, `classic_list_agent_tools`, `classic_attach_tools`, `classic_detach_tool`, `classic_list_calls`, `classic_get_call`, `classic_delete_call`, `classic_get_pricing`, `classic_get_call_cost`, `classic_list_phone_numbers`, `classic_place_outbound_call` |
+
+Some things stay in the dashboard on purpose: buying, releasing and connecting phone numbers,
+carriers, credit and subscriptions. No tool does them.
 
 `run_agent_tests` runs scripted or simulated conversations against an agent, with its tools
 mocked. It's free, so the assistant can check its work before anything goes live.
+`search_knowledge_base` runs the search an agent runs mid-call, so the assistant can check
+what a knowledge base answers before connecting it.
+
+**Two kinds of agent.** Tools named `classic_…` work on classic agents (the dashboard's
+classic builder). Every other tool works on Voice API agents. Knowledge bases work for both:
+`set_agent_knowledge_bases` for Voice API agents, and `classic_update_agent` with `corpora`
+for classic ones.
 
 ## Safety
 
-- **Actions that cost money or can't be undone take two steps.** These are placing a call,
-  starting or resuming a campaign, cancelling a campaign, and deleting an agent.
-  1. The first request returns a **preview**: who is called, from which number, and by which
-     agent. You see it before anything happens.
+- **Actions that cost money or can't be undone take two steps.** These are placing a call
+  (either kind of agent), starting or resuming a campaign, cancelling a campaign, and every
+  delete: agents, knowledge bases and their sources, tools, secrets, webhooks, call data and
+  audio.
+  1. The first request returns a **preview**: for a call, who is called, from which number
+     and by which agent; for a delete, what goes. You see it before anything happens.
   2. The action runs only when the assistant sends the preview's confirmation back.
   - A confirmation matches exactly those details.
   - It expires after a few minutes and works once.
 - **AI disclosure.** Before a call or campaign, the preview checks whether the agent says it
   is an AI. Many jurisdictions require that. If it doesn't, the preview warns you.
-- **At most 5 calls at once per workspace.** That counts live calls from any source, plus the
-  slots reserved by running and scheduled campaigns.
+- **At most 5 Voice API calls at once per workspace.** That counts live Voice API calls from
+  any source, plus the slots reserved by running and scheduled campaigns.
   - A call that would be the sixth is refused, and the preview says so.
   - A new campaign's `max_concurrency` is lowered to what's free.
   - A paused campaign resumes only if it fits.
-- **Hourly ceilings.** On top of that, at most 100 calls and 20 campaigns an hour per workspace
-  through an assistant. Use the dashboard or the API for more.
+- **Hourly ceilings.** On top of that, at most 100 calls (both kinds of agent together) and
+  20 campaigns an hour per workspace through an assistant. Use the dashboard or the API for more.
 - **Same rules as the API.** Every request runs through the [API](/voice-api/overview) with the
   connection's key, so your workspace's credit, rate limits, audit log and permissions apply.
 - **Secrets are write-only.** `set_secret` stores a value and never shows it again.
