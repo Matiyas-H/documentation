@@ -6393,6 +6393,105 @@
             }
           }
         }
+      },
+      "put": {
+        "tags": [
+          "Knowledge bases"
+        ],
+        "summary": "Choose Website Pages",
+        "operationId": "set_knowledge_base_source_pages",
+        "description": "Sets which pages the website source leaves out and reads the site again. The current pages keep answering until the new read is in. Refused (409) for a minute while a read is being saved.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The knowledge base's id"
+          },
+          {
+            "name": "source_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The source's id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "exclude"
+                ],
+                "properties": {
+                  "exclude": {
+                    "$ref": "#/components/schemas/WebsiteExclude"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved; the site is being read again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeBaseSource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid (`INVALID_REQUEST`, `INVALID_JSON`), or names a knowledge base the workspace does not have (`KNOWLEDGE_BASE_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's workspace cannot use API v2",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such knowledge base (or source) in this workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v2/knowledge-bases/{id}/search": {
@@ -6574,6 +6673,80 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AgentKnowledgeBaseList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid (`INVALID_REQUEST`, `INVALID_JSON`), or names a knowledge base the workspace does not have (`KNOWLEDGE_BASE_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's workspace cannot use API v2",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/knowledge-bases/website-pages": {
+      "post": {
+        "tags": [
+          "Knowledge bases"
+        ],
+        "summary": "List A Website's Pages",
+        "operationId": "list_website_pages",
+        "description": "The pages of a website, found without reading them and grouped by section, to choose what to leave out before adding it as a source. Nothing is stored.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "url"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "description": "e.g. `example.com` or `https://example.com/help`; followed to where the site lives."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The pages, grouped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebsitePages"
                 }
               }
             }
@@ -18444,13 +18617,18 @@
               },
               "url": {
                 "type": "string",
-                "format": "uri",
-                "description": "The site, or the section under this address. Its pages are found, read and indexed, then refreshed weekly."
+                "minLength": 1,
+                "maxLength": 2000,
+                "description": "The site, or the section under this address, e.g. `example.com` or `https://example.com/help`. `https://` is added when missing and redirects are followed. Its pages are found, read and indexed, then refreshed weekly."
               },
               "name": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200
+              },
+              "exclude": {
+                "$ref": "#/components/schemas/WebsiteExclude",
+                "description": "Pages and sections to leave out. List them first with `POST /api/v2/knowledge-bases/website-pages`."
               }
             }
           }
@@ -18561,6 +18739,10 @@
                 "type": "integer"
               }
             }
+          },
+          "exclude": {
+            "$ref": "#/components/schemas/WebsiteExclude",
+            "description": "Websites: what is left out (null: nothing)."
           },
           "refreshes": {
             "type": "string",
@@ -18872,6 +19054,104 @@
                     },
                     "msg": {
                       "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "WebsiteExclude": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "additionalProperties": false,
+        "description": "What a website source leaves out, as paths under the site. A section leaves out every page under it, including pages added to the site later; new pages elsewhere are added on the weekly refresh.",
+        "properties": {
+          "sections": {
+            "type": "array",
+            "maxItems": 2000,
+            "items": {
+              "type": "string",
+              "examples": [
+                "/blog"
+              ]
+            },
+            "description": "Sections left out whole, e.g. `/blog`."
+          },
+          "pages": {
+            "type": "array",
+            "maxItems": 5000,
+            "items": {
+              "type": "string",
+              "examples": [
+                "/privacy"
+              ]
+            },
+            "description": "Single pages left out, e.g. `/privacy`."
+          }
+        }
+      },
+      "WebsitePages": {
+        "type": "object",
+        "required": [
+          "object",
+          "url",
+          "total",
+          "limit",
+          "sections"
+        ],
+        "properties": {
+          "object": {
+            "type": "string",
+            "const": "website_pages"
+          },
+          "url": {
+            "type": "string",
+            "description": "The address, as it will be read."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Pages found."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Most pages read per website. Leave pages out to choose which."
+          },
+          "sections": {
+            "type": "array",
+            "description": "Pages grouped by their first path segment (`section`, e.g. `/blog`); `section` null holds pages outside any group.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "section": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                },
+                "pages": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "url": {
+                        "type": "string"
+                      }
                     }
                   }
                 }

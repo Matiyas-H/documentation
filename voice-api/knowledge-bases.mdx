@@ -68,7 +68,7 @@ key sees only its own workspace's knowledge bases.
 | --- | --- | --- |
 | `file` | `multipart/form-data`, field `file` | PDF, Word (`.docx`), Excel (`.xlsx`), OpenDocument, CSV, text, Markdown, HTML, JSON, YAML and images. Scanned pages and images are read too. Up to 10 MB for PDF and text files, 4 MB for others. |
 | `text` | `{ "type": "text", "name", "text" }` | Up to 10 MB. The name is indexed as a heading, so a search for "opening hours" finds a note named "Opening hours". |
-| `website` | `{ "type": "website", "url", "name"? }` | The site, or the section under the address, is read page by page (up to 200 pages). Sitemaps, feeds and link-only pages are skipped. Read again every week: changed pages are replaced and removed ones dropped. |
+| `website` | `{ "type": "website", "url", "name"?, "exclude"? }` | The site, or the section under the address, is read page by page (up to 200 pages). `url` can be `example.com` without `https://`. Redirects are followed first, so `example.com` is read as `www.example.com` if that is where it leads. Sitemaps, feeds and link-only pages are skipped. Read again every week: changed pages are replaced and removed ones dropped. To leave pages out, see [Choosing a website's pages](#choosing-a-websites-pages). |
 
 A source answers once its `status` is `ready`:
 
@@ -93,9 +93,41 @@ one, delete it first.
 Deleting a source (`DELETE .../sources/{source_id}`) takes it out of search
 within about a minute.
 
+### Choosing a website's pages
+
+A website source reads every page under its address unless you leave some out.
+
+1. **List the pages first.** `POST /api/v2/knowledge-bases/website-pages` with
+   `{ "url": "example.com" }` finds the site's pages without reading them, and
+   stores nothing. Pages are grouped by their first path segment (`section`, for
+   example `/blog`). `limit` is the most pages one website source reads.
+2. **Leave pages out** when you add the site:
+
+   ```json
+   {
+     "type": "website",
+     "url": "example.com",
+     "exclude": { "sections": ["/blog"], "pages": ["/privacy", "/careers"] }
+   }
+   ```
+
+   - A section leaves out every page under it, including pages the site adds later.
+   - New pages anywhere else are added on the weekly refresh.
+3. **Change it later** with `PUT .../sources/{source_id}/pages` and
+   `{ "exclude": { ... } }`. `{ "exclude": null }` includes every page again.
+   - The site is read again right away. The current pages keep answering until
+     the new read is in.
+   - For about a minute while a finished read is being saved, the change is
+     refused with `409`; try again.
+
+Every source shows its choice in `exclude` (`null` when nothing is left out).
+After a read, `GET .../sources/{source_id}/pages` also lists pages the reader
+found but couldn't use, with the reason (for example `HTTP 404` or
+`no readable text`).
+
 ## Connecting agents
 
-There are three ways, and they all give the agent the same tool:
+There are four ways, and they all give the agent the same tool:
 
 <Tabs>
   <Tab title="Set them on an agent">
@@ -122,6 +154,20 @@ There are three ways, and they all give the agent the same tool:
     ```json
     { "name": "Front desk", "instructions": "...", "knowledge_base_ids": ["YOUR_KNOWLEDGE_BASE_ID"] }
     ```
+  </Tab>
+  <Tab title="Classic agents">
+    Agents built with the classic builder take knowledge bases on the classic
+    API as `corpora`, on `POST /api/v1/agents` and `PATCH /api/v1/agents/{id}`:
+
+    ```json
+    { "corpora": ["YOUR_KNOWLEDGE_BASE_ID"], "kbSearchAnnouncement": "One moment, let me check." }
+    ```
+
+    - On update, `corpora` replaces the list; `[]` detaches all. Up to 10.
+    - `kbSearchAnnouncement` is said right before a search.
+    - `GET /api/v1/agents/{id}` returns them as `corpora: [{ "id", "name" }]`.
+    - Calls placed through the classic API search them too.
+    - Not available on data-residency workspaces.
   </Tab>
 </Tabs>
 
@@ -178,5 +224,6 @@ too.
 | 400 | `INVALID_INPUT` | The website address cannot be read: not http(s), or a private or local address |
 | 400 | `KNOWLEDGE_BASE_NOT_FOUND` | An agent tool names a knowledge base this workspace does not have |
 | 404 | `NOT_FOUND` | No such knowledge base or source in this workspace |
+| 409 | `INVALID_INPUT` | A website's pages were changed while a finished read was being saved; try again in a minute |
 | 409 | `DUPLICATE` | A source with that name or address is already there |
 | 502 | `KNOWLEDGE_STORE_ERROR` | The search store did not answer; try again |

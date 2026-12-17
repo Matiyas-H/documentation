@@ -585,9 +585,25 @@ components:
             type: object
         knowledgeBases:
           type: array
-          description: Knowledge bases attached to this agent.
+          description: Retired; always empty. See `corpora`.
           items:
             type: object
+        corpora:
+          type: array
+          description: |
+            Knowledge bases (corpora) the agent searches during calls. Returned
+            by `GET /agents/{id}`, and by create/update when they were set.
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+        kbSearchAnnouncement:
+          type: string
+          nullable: true
+          description: Said verbatim right before the agent searches a knowledge base.
 
     AgentConfig:
       type: object
@@ -745,11 +761,14 @@ components:
           description: Knowledge base IDs to attach.
         corpora:
           type: array
+          maxItems: 10
           items:
             type: string
           description: |
-            Corpus IDs to attach. Each becomes a `search_{name}` tool on the
-            agent automatically — no tool configuration required.
+            Knowledge base (corpus) IDs the agent searches, from this
+            workspace (`GET /api/v2/knowledge-bases`). Each becomes a
+            `search_{name}` tool on the agent's calls automatically — no tool
+            configuration required. Not available on data-residency workspaces.
         knowledgeBaseId:
           type: string
           description: A chat knowledge base to assign.
@@ -773,6 +792,21 @@ components:
           allOf:
             - $ref: '#/components/schemas/AgentConfig'
           description: Any subset of the configuration fields.
+        corpora:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+          description: |
+            Knowledge base (corpus) IDs the agent searches: exactly these
+            replace the current ones; `[]` detaches all. From this workspace
+            (`GET /api/v2/knowledge-bases`). Not available on data-residency
+            workspaces.
+        kbSearchAnnouncement:
+          type: string
+          nullable: true
+          maxLength: 300
+          description: Said verbatim right before the agent searches a knowledge base (null removes it).
         changeNote:
           type: string
           description: |
@@ -2350,7 +2384,10 @@ paths:
     get:
       summary: List call logs
       description: |
-        Retrieve call logs for the authenticated user.
+        Retrieve the call logs of the workspace your API key belongs to.
+        Each workspace has its own isolated call log: a key only ever lists
+        calls made in its workspace, and a workspace with no calls returns
+        an empty list.
 
         This endpoint uses cursor-based pagination for efficient traversal of large datasets.
         Use the `cursor` value from the response to fetch the next page.
